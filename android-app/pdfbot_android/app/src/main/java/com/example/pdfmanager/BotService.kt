@@ -102,7 +102,10 @@ class BotService : Service() {
      if(size>50L*1024*1024){big++;continue}
      // Cada activación vuelve a publicar todos los PDF; no se consulta registro anti-duplicados.
      val hitomi=try{HitomiClient.findByPdfName(name)}catch(e:Exception){adminMessage("⚠️ Hitomi.la falló con $name: ${e.message?:"error"}");null}
-     if(hitomi==null) hitomiMisses++ else hitomiMatches++
+     if(hitomi==null) {
+      hitomiMisses++
+      if(name.contains("Anata Shika Mienai",true)||name.contains("Chichi no Aijin 10sai",true)) adminMessage("🧪 Diagnóstico Hitomi — $name\n${HitomiClient.lastDiagnostic}")
+     } else hitomiMatches++
      val tags=hitomi?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
      val caption=buildString {
       append("📖 ");append(name.take(350))
