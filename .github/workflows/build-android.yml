@@ -25,11 +25,16 @@ jobs:
       - name: Prepare persistent signing key
         env:
           PDFBOT_KEYSTORE_BASE64: ${{ secrets.PDFBOT_KEYSTORE_BASE64 }}
+          PDFBOT_KEYSTORE_PASSWORD: ${{ secrets.PDFBOT_KEYSTORE_PASSWORD }}
+          PDFBOT_KEY_ALIAS: ${{ secrets.PDFBOT_KEY_ALIAS }}
+          PDFBOT_KEY_PASSWORD: ${{ secrets.PDFBOT_KEY_PASSWORD }}
         run: |
-          if [ -z "$PDFBOT_KEYSTORE_BASE64" ]; then
-            echo "::error::Missing repository secret PDFBOT_KEYSTORE_BASE64. Configure the four PDFBOT signing secrets before building."
-            exit 1
-          fi
+          for name in PDFBOT_KEYSTORE_BASE64 PDFBOT_KEYSTORE_PASSWORD PDFBOT_KEY_ALIAS PDFBOT_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository secret $name."
+              exit 1
+            fi
+          done
           mkdir -p "$GITHUB_WORKSPACE/signing"
           echo "$PDFBOT_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/signing/pdfbot-upload.jks"
           test -s "$GITHUB_WORKSPACE/signing/pdfbot-upload.jks"
