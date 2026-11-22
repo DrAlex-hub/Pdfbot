@@ -49,10 +49,11 @@ object HitomiClient {
             candidateHits[id] = (candidateHits[id] ?: 0) + 1
         }
         val candidates = candidateHits.entries
-            // Ante empates, revisar primero galerías más recientes; el límite evita
-            // cientos de descargas cuando los términos son demasiado genéricos.
+            // Ampliar el grupo evita perder galerías cuyos términos aparecen en
+            // listas grandes; la puntuación posterior y el filtro numérico
+            // mantienen la protección frente a títulos parecidos.
             .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenByDescending { it.key })
-            .take(160)
+            .take(500)
             .map { it.key }
         if (candidates.isEmpty()) return null
 
@@ -94,8 +95,13 @@ object HitomiClient {
                 // Mantener el filtro estricto para evitar asignar tags de otra obra.
                 val coverage = matchedTokens.toDouble() / wanted.size.toDouble()
                 val jaccard = similarity(wanted, titleTokens)
-                if (coverage < 0.80 || jaccard < 0.35) continue
-                val score = coverage * 0.60 + jaccard * 0.40
+                // Los nombres cortos pueden tener títulos de Hitomi con subtítulos
+                // o créditos adicionales. La cobertura conserva la exigencia
+                // de coincidencia del nombre; Jaccard 0.20 tolera esos extras.
+                // Los números siguen siendo obligatorios cuando ambos títulos
+                // contienen cifras, para no cruzar 10-sai con 15-sai.
+                if (coverage < 0.80 || jaccard < 0.20) continue
+                val score = coverage * 0.75 + jaccard * 0.25
                 if (score > galleryBestScore) {
                     galleryBestScore = score
                     galleryBestTitle = title
