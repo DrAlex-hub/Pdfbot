@@ -30,30 +30,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Prepare persistent signing key
-        env:
-          PDFBOT_KEYSTORE_BASE64: ${{ secrets.PDFBOT_KEYSTORE_BASE64 }}
-          PDFBOT_KEYSTORE_PASSWORD: ${{ secrets.PDFBOT_KEYSTORE_PASSWORD }}
-          PDFBOT_KEY_ALIAS: ${{ secrets.PDFBOT_KEY_ALIAS }}
-          PDFBOT_KEY_PASSWORD: ${{ secrets.PDFBOT_KEY_PASSWORD }}
-        run: |
-          for name in PDFBOT_KEYSTORE_BASE64 PDFBOT_KEYSTORE_PASSWORD PDFBOT_KEY_ALIAS PDFBOT_KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Missing repository secret $name."
-              exit 1
-            fi
-          done
-          mkdir -p "$GITHUB_WORKSPACE/signing"
-          echo "$PDFBOT_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/signing/pdfbot-upload.jks"
-          test -s "$GITHUB_WORKSPACE/signing/pdfbot-upload.jks"
-      - name: Build debug APK with stable signature
+      # Match build #29: use Android's normal debug signing, not the
+      # malformed custom keystore secrets. This avoids failing at packageDebug.
+      - name: Build debug APK
         working-directory: android-app/pdfbot_android
-        env:
-          PDFBOT_KEYSTORE_PATH: ${{ github.workspace }}/signing/pdfbot-upload.jks
-          PDFBOT_KEYSTORE_PASSWORD: ${{ secrets.PDFBOT_KEYSTORE_PASSWORD }}
-          PDFBOT_KEY_ALIAS: ${{ secrets.PDFBOT_KEY_ALIAS }}
-          PDFBOT_KEY_PASSWORD: ${{ secrets.PDFBOT_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK output
+        run: |
+          test -s android-app/pdfbot_android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh android-app/pdfbot_android/app/build/outputs/apk/debug/app-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
