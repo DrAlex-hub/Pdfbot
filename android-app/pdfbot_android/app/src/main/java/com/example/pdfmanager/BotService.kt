@@ -94,18 +94,18 @@ class BotService : Service() {
    }
    docs.sortBy{it.name?.lowercase()?:""}
    var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
-   adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.")
+   adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🧪 Diagnóstico Hitomi activo (build 2).")
    for((idx,doc) in docs.withIndex()){
     try{
      checkStop()
      val name=doc.name?:"documento.pdf";val size=doc.length()
      if(size>50L*1024*1024){big++;continue}
      // Cada activación vuelve a publicar todos los PDF; no se consulta registro anti-duplicados.
-     val hitomi=try{HitomiClient.findByPdfName(name)}catch(e:Exception){adminMessage("⚠️ Hitomi.la falló con $name: ${e.message?:"error"}");null}
-     if(hitomi==null) {
-      hitomiMisses++
-      if(name.contains("Anata Shika Mienai",true)||name.contains("Chichi no Aijin 10sai",true)) adminMessage("🧪 Diagnóstico Hitomi — $name\n${HitomiClient.lastDiagnostic}")
-     } else hitomiMatches++
+     var hitomiError: String? = null
+     val hitomi=try{HitomiClient.findByPdfName(name)}catch(e:Exception){hitomiError=e.message?: "error";adminMessage("⚠️ Hitomi.la falló con $name: $hitomiError");null}
+     val isDiagnosticTarget = name.contains("Anata Shika Mienai",true)||name.contains("Chichi no Aijin 10sai",true)
+     if(hitomi==null) hitomiMisses++ else hitomiMatches++
+     if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO HITOMI BUILD 2\nArchivo: $name\nResultado: ${if(hitomi==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${hitomi.title}"}\nExcepción: ${hitomiError ?: "ninguna"}\nDetalle: ${HitomiClient.lastDiagnostic}")
      val tags=hitomi?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
      val caption=buildString {
       append("📖 ");append(name.take(350))
