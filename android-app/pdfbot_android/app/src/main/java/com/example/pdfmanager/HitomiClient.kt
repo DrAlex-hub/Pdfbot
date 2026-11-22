@@ -71,6 +71,16 @@ object HitomiClient {
                 forbidden.any { normalized.contains(it) }
             }) continue
             val titleTokens = tokens(title)
+
+            // Los números forman parte de la identidad del título en obras que
+            // diferencian edades/ediciones/capítulos (p. ej. 10-sai frente a
+            // 15-sai). No permitir que una coincidencia de las palabras comunes
+            // compense un número distinto.
+            val wantedNumbers = wanted.filter { it.all(Char::isDigit) }.toSet()
+            val titleNumbers = titleTokens.filter { it.all(Char::isDigit) }.toSet()
+            if (wantedNumbers.isNotEmpty() && titleNumbers.isNotEmpty() &&
+                wantedNumbers.intersect(titleNumbers).isEmpty()) continue
+
             val matchedTokens = wanted.intersect(titleTokens).size
             // No aceptar coincidencias basadas únicamente en palabras comunes.
             // El nombre "Anata Shika Mienai" no debe confundirse con
