@@ -49,8 +49,10 @@ object HitomiClient {
             candidateHits[id] = (candidateHits[id] ?: 0) + 1
         }
         val candidates = candidateHits.entries
-            .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenBy { it.key })
-            .take(80)
+            // Ante empates, revisar primero galerías más recientes; el límite evita
+            // cientos de descargas cuando los términos son demasiado genéricos.
+            .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenByDescending { it.key })
+            .take(160)
             .map { it.key }
         if (candidates.isEmpty()) return null
 
@@ -63,36 +65,45 @@ object HitomiClient {
             val localLanguage = info.optString("language_localname").lowercase(Locale.ROOT)
             if (!language.startsWith("spanish") && !language.contains("español") &&
                 !localLanguage.contains("español") && !localLanguage.contains("spanish")) continue
-            val title = info.optString("title").ifBlank { info.optString("japanese_title") }
-            if (title.isBlank()) continue
+            // Hitomi puede guardar el título romanizado/inglés y el título
+            // japonés en campos separados. Evaluar ambos evita perder una obra
+            // cuando el PDF usa el título alternativo.
+            val titleVariants = listOf(
+                info.optString("title"),
+                info.optString("japanese_title")
+            ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (titleVariants.isEmpty()) continue
             val tags = extractTags(info)
             if (tags.any { tag ->
                 val normalized = normalize(tag)
                 forbidden.any { normalized.contains(it) }
             }) continue
-            val titleTokens = tokens(title)
-
-            // Los números forman parte de la identidad del título en obras que
-            // diferencian edades/ediciones/capítulos (p. ej. 10-sai frente a
-            // 15-sai). No permitir que una coincidencia de las palabras comunes
-            // compense un número distinto.
+            // Los números forman parte de la identidad del título (10-sai no
+            // debe confundirse con 15-sai). Aplicar la validación a cada título
+            // alternativo de la galería, no solo al campo principal.
             val wantedNumbers = wanted.filter { it.all(Char::isDigit) }.toSet()
-            val titleNumbers = titleTokens.filter { it.all(Char::isDigit) }.toSet()
-            if (wantedNumbers.isNotEmpty() && titleNumbers.isNotEmpty() &&
-                wantedNumbers.intersect(titleNumbers).isEmpty()) continue
+            var galleryBestTitle: String? = null
+            var galleryBestScore = 0.0
+            for (title in titleVariants) {
+                val titleTokens = tokens(title)
+                val titleNumbers = titleTokens.filter { it.all(Char::isDigit) }.toSet()
+                if (wantedNumbers.isNotEmpty() && titleNumbers.isNotEmpty() &&
+                    wantedNumbers.intersect(titleNumbers).isEmpty()) continue
 
-            val matchedTokens = wanted.intersect(titleTokens).size
-            // No aceptar coincidencias basadas únicamente en palabras comunes.
-            // El nombre "Anata Shika Mienai" no debe confundirse con
-            // "Dameda Ore Mou Imouto Shika Mienai": solo comparten 2 de 3
-            // términos y el título candidato contiene demasiadas palabras ajenas.
-            val coverage = matchedTokens.toDouble() / wanted.size.toDouble()
-            val jaccard = similarity(wanted, titleTokens)
-            if (coverage < 0.80 || jaccard < 0.35) continue
-            val score = coverage * 0.60 + jaccard * 0.40
-            if (score > bestScore) {
-                bestScore = score
-                best = Match(title, tags, "https://hitomi.la/reader/$id.html")
+                val matchedTokens = wanted.intersect(titleTokens).size
+                // Mantener el filtro estricto para evitar asignar tags de otra obra.
+                val coverage = matchedTokens.toDouble() / wanted.size.toDouble()
+                val jaccard = similarity(wanted, titleTokens)
+                if (coverage < 0.80 || jaccard < 0.35) continue
+                val score = coverage * 0.60 + jaccard * 0.40
+                if (score > galleryBestScore) {
+                    galleryBestScore = score
+                    galleryBestTitle = title
+                }
+            }
+            if (galleryBestTitle != null && galleryBestScore > bestScore) {
+                bestScore = galleryBestScore
+                best = Match(galleryBestTitle, tags, "https://hitomi.la/reader/$id.html")
             }
         }
         return best
