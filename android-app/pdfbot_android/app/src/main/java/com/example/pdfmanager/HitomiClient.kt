@@ -28,17 +28,21 @@ object HitomiClient {
         val children: List<Long>
     )
 
+    @Volatile var lastDiagnostic: String = "Sin ejecutar"
+        private set
+
     fun findByPdfName(fileName: String): Match? {
         val wanted = tokens(cleanTitle(fileName))
-        if (wanted.isEmpty()) return null
+        if (wanted.isEmpty()) { lastDiagnostic = "Nombre sin términos detectables"; return null }
         val version = requestText("$HOST/galleriesindex/version")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: return null
+            ?: run { lastDiagnostic = "No se pudo descargar la versión del índice Hitomi (red/servidor)"; return null }
 
         val idSets = wanted.take(8).map { term ->
             val pointer = findPointer(version, shaPrefix(term)) ?: return@map emptySet<Long>()
             readGalleryIds(version, pointer)
         }.filter { it.isNotEmpty() }
-        if (idSets.isEmpty()) return null
+        val idCounts = idSets.map { it.size }
+        if (idSets.isEmpty()) { lastDiagnostic = "Índice sin resultados para ${wanted.joinToString()} (listas=$idCounts)"; return null }
 
         // Cada término del nombre aporta candidatos independientes. Exigir la
         // intersección de TODOS los términos descarta galerías válidas cuando el
@@ -55,17 +59,20 @@ object HitomiClient {
             .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenByDescending { it.key })
             .take(500)
             .map { it.key }
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty()) { lastDiagnostic = "Índice encontró 0 galerías para ${wanted.joinToString()} (listas=$idCounts)"; return null }
 
+        var fetched = 0; var spanish = 0; var titleFound = 0; var scoreRejected = 0; var numberRejected = 0
         var best: Match? = null
         var bestScore = 0.0
         for (id in candidates) {
             val info = fetchGallery(id.toString()) ?: continue
+            fetched++
             // Publicar únicamente galerías cuyo idioma declarado sea español.
             val language = info.optString("language").lowercase(Locale.ROOT)
             val localLanguage = info.optString("language_localname").lowercase(Locale.ROOT)
             if (!language.startsWith("spanish") && !language.contains("español") &&
                 !localLanguage.contains("español") && !localLanguage.contains("spanish")) continue
+            spanish++
             // Hitomi puede guardar el título romanizado/inglés y el título
             // japonés en campos separados. Evaluar ambos evita perder una obra
             // cuando el PDF usa el título alternativo.
@@ -74,6 +81,7 @@ object HitomiClient {
                 info.optString("japanese_title")
             ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
             if (titleVariants.isEmpty()) continue
+            titleFound++
             val tags = extractTags(info)
             if (tags.any { tag ->
                 val normalized = normalize(tag)
@@ -89,7 +97,7 @@ object HitomiClient {
                 val titleTokens = tokens(title)
                 val titleNumbers = titleTokens.filter { it.all(Char::isDigit) }.toSet()
                 if (wantedNumbers.isNotEmpty() && titleNumbers.isNotEmpty() &&
-                    wantedNumbers.intersect(titleNumbers).isEmpty()) continue
+                    wantedNumbers.intersect(titleNumbers).isEmpty()) { numberRejected++; continue }
 
                 val matchedTokens = wanted.intersect(titleTokens).size
                 // Mantener el filtro estricto para evitar asignar tags de otra obra.
@@ -100,7 +108,7 @@ object HitomiClient {
                 // de coincidencia del nombre; Jaccard 0.20 tolera esos extras.
                 // Los números siguen siendo obligatorios cuando ambos títulos
                 // contienen cifras, para no cruzar 10-sai con 15-sai.
-                if (coverage < 0.80 || jaccard < 0.20) continue
+                if (coverage < 0.80 || jaccard < 0.20) { scoreRejected++; continue }
                 val score = coverage * 0.75 + jaccard * 0.25
                 if (score > galleryBestScore) {
                     galleryBestScore = score
@@ -112,6 +120,7 @@ object HitomiClient {
                 best = Match(galleryBestTitle, tags, "https://hitomi.la/reader/$id.html")
             }
         }
+        lastDiagnostic = if (best != null) "Coincidencia=${best!!.title}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish" else "Sin coincidencia; términos=${wanted.joinToString()}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish; con_título=$titleFound; rechazadas_por_número=$numberRejected; rechazadas_por_puntuación=$scoreRejected"
         return best
     }
 
