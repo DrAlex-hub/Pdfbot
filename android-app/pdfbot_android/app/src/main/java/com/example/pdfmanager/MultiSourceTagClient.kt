@@ -72,7 +72,7 @@ object MultiSourceTagClient {
             } ?: 0.0
             if(score>=0.72) c to score else null
         }.sortedByDescending{it.second}
-        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia segura; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra. "+errors.joinToString(" | ");return null}
+        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia segura; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
         val best=ranked.first()
         val confirmed=ranked.filter{it.second>=maxOf(0.78,best.second-0.08)}
         val tags=linkedSetOf<String>(); confirmed.forEach{tags.addAll(it.first.tags)}
@@ -87,7 +87,7 @@ object MultiSourceTagClient {
         val out=mutableListOf<Candidate>()
         for(i in 0 until minOf(arr.length(),5)){
             val item=arr.optJSONObject(i)?:continue; val id=item.optLong("id"); if(id<=0)continue
-            val detail=try{json("https://nhentai.net/api/gallery/$id")}catch(_:Exception){item}
+            val detail=if(item.optJSONArray("tags")==null || item.optJSONObject("title")==null) try{json("https://nhentai.net/api/gallery/$id")}catch(_:Exception){item} else item
             val titleObj=detail.optJSONObject("title")?:item.optJSONObject("title")?:JSONObject()
             val title=titleObj.optString("english").ifBlank{titleObj.optString("pretty")}.ifBlank{titleObj.optString("japanese")}
             val alt=listOf(titleObj.optString("japanese"),titleObj.optString("pretty")).filter{it.isNotBlank()}
@@ -119,7 +119,7 @@ object MultiSourceTagClient {
     private fun hentaiera(q:String):List<Candidate>{
         val html=get("https://hentaiera.com/search/?key="+enc(q))
         val ids=Regex("""(?:https?://hentaiera\.com)?/gallery/(\d+)/?""")
-            .findAll(html).map{it.groupValues[1]}.distinct().take(4).toList()
+            .findAll(html).map{it.groupValues[1]}.distinct().take(3).toList()
         val out=mutableListOf<Candidate>()
         for(id in ids){
             val page=try{get("https://hentaiera.com/gallery/$id")}catch(_:Exception){continue}
