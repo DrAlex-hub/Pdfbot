@@ -94,7 +94,7 @@ class BotService : Service() {
    }
    docs.sortBy{it.name?.lowercase()?:""}
    var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
-   adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🔎 Búsqueda cruzada: Hitomi, nHentai, E-Hentai y MangaDex.")
+   adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🔎 Búsqueda cruzada: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra.")
    for((idx,doc) in docs.withIndex()){
     try{
      checkStop()
@@ -111,7 +111,8 @@ class BotService : Service() {
      // El documento PDF se envía sin caption: Telegram ya muestra su nombre de archivo.
      val caption=buildString {
       append("📖 ");append(name.take(350))
-      if(tags.isNotBlank()){append("\n");append(tags)}
+      append("\n")
+      append(if (tags.isNotBlank()) tags else "#sin_etiquetas")
      }.take(1000)
      val cover=makeCover(doc)
      try{cover.inputStream().use{upload("sendPhoto","photo",it,cover.name,"image/jpeg",caption)}}finally{cover.delete()}
@@ -122,7 +123,7 @@ class BotService : Service() {
      if(idx%5==4) adminMessage("📊 Revisados: ${idx+1}/${docs.size}\nCompletados: $sent\nSuperiores a 50 MB: $big\nErrores: $errors")
     }catch(e:InterruptedException){throw e}catch(e:Exception){errors++;adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")}
    }
-   adminMessage("✅ Procesamiento finalizado.\nCompletados: $sent\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
+   adminMessage("✅ Procesamiento finalizado.\nCompletados: $sent\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSi no hubo tags, la portada lleva #sin_etiquetas.\nSuperiores a 50 MB: $big\nErrores: $errors")
    notifyStatus("Proceso terminado: $sent publicados")
   }catch(e:InterruptedException){adminMessage("⏸ Procesamiento detenido. Puedes reanudar con /procesar.");notifyStatus("Procesamiento detenido")}
  }
