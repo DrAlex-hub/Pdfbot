@@ -174,7 +174,7 @@ class MainActivity : Activity() {
         textSize = 15f
         setTextColor(white)
         setHintTextColor(muted)
-        singleLine = true
+        setSingleLine(true)
         inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
         background = GradientDrawable().apply {
             setColor(Color.rgb(15, 15, 18))
