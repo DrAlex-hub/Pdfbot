@@ -17,7 +17,7 @@ android {
  signingConfigs {
   create("stable") {
    if (pdfbotSigningReady) {
-    storeFile = java.io.File(pdfbotKeystorePath!!)
+    storeFile = file(pdfbotKeystorePath!!)
     storePassword = pdfbotStorePassword!!
     keyAlias = pdfbotKeyAlias!!
     keyPassword = pdfbotKeyPassword!!
