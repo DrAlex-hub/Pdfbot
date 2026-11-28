@@ -109,9 +109,9 @@ class BotService : Service() {
      val tags=match?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
      val caption=buildString {
       append("📖 ");append(name.take(350))
-      if(hitomi!=null){
-       append("\n🔎 ");append(hitomi.title.take(220))
-       append("\n");append(hitomi.url)
+      if(match!=null){
+       append("\n🔎 ");append(match.title.take(220))
+       append("\n");append(match.sources.joinToString(" + "))
       }
       if(tags.isNotBlank()){append("\n");append(tags)}
      }.take(1000)
