@@ -57,6 +57,10 @@ jobs:
           keytool -list -keystore "$RUNNER_TEMP/pdfbot-upload.keystore" -storepass "$PDFBOT_KEYSTORE_PASSWORD" -alias "$PDFBOT_KEY_ALIAS" >/dev/null
           echo "PDFBOT_KEYSTORE_PATH=$RUNNER_TEMP/pdfbot-upload.keystore" >> "$GITHUB_ENV"
       - name: Build signed debug APK
+        env:
+          PDFBOT_KEYSTORE_PASSWORD: ${{ secrets.PDFBOT_KEYSTORE_PASSWORD }}
+          PDFBOT_KEY_ALIAS: ${{ secrets.PDFBOT_KEY_ALIAS }}
+          PDFBOT_KEY_PASSWORD: ${{ secrets.PDFBOT_KEY_PASSWORD }}
         run: gradle --no-daemon -p android-app/pdfbot_android :app:assembleDebug
       - name: Verify APK signature
         run: |
@@ -64,7 +68,8 @@ jobs:
           APK_SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           test -s "$APK"
           test -x "$APK_SIGNER"
-          "$APK_SIGNER" verify --verbose "$APK"
+          "$APK_SIGNER" verify --verbose --print-certs "$APK"
+          "$APK_SIGNER" verify --print-certs "$APK" | grep -F "1C:4E:1B:E8:D3:18:9F:40:3B:06:B1:A9:F8:C9:13:48:14:80:EB:91:F9:D4:03:59:BE:5F:DC:68:36:3E:0E:76"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
