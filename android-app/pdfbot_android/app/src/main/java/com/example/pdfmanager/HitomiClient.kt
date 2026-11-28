@@ -57,7 +57,7 @@ object HitomiClient {
             // listas grandes; la puntuación posterior y el filtro numérico
             // mantienen la protección frente a títulos parecidos.
             .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenByDescending { it.key })
-            .take(800)
+            .take(180)
             .map { it.key }
         if (candidates.isEmpty()) { lastDiagnostic = "Índice encontró 0 galerías para ${wanted.joinToString()} (listas=$idCounts)"; return null }
 
@@ -65,8 +65,13 @@ object HitomiClient {
         val nearMatches = mutableListOf<String>()
         var best: Match? = null
         var bestScore = 0.0
-        for (id in candidates) {
-            val info = fetchGallery(id.toString()) ?: continue
+        val galleryExecutor = java.util.concurrent.Executors.newFixedThreadPool(10)
+        val galleryFutures = candidates.map { id ->
+            id to galleryExecutor.submit<JSONObject?> { fetchGallery(id.toString()) }
+        }
+        try {
+        for ((id, future) in galleryFutures) {
+            val info = try { future.get(10, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { null } ?: continue
             fetched++
             // Publicar únicamente galerías cuyo idioma declarado sea español.
             val language = info.optString("language").lowercase(Locale.ROOT)
@@ -124,6 +129,9 @@ object HitomiClient {
                 bestScore = galleryBestScore
                 best = Match(galleryBestTitle, tags, "https://hitomi.la/reader/$id.html")
             }
+        }
+        } finally {
+            galleryExecutor.shutdownNow()
         }
         lastDiagnostic = if (best != null) "Coincidencia=${best!!.title}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish" else "Sin coincidencia; términos=${wanted.joinToString()}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish; con_título=$titleFound; rechazadas_por_número=$numberRejected; rechazadas_por_puntuación=$scoreRejected; títulos_cercanos=${nearMatches.joinToString(" || ")}"
         return best
@@ -214,8 +222,8 @@ object HitomiClient {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(address).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = 6000
+                readTimeout = 9000
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
                 setRequestProperty("Referer", "https://hitomi.la/")
                 setRequestProperty("Range", "bytes=$start-${start + length}")
@@ -237,8 +245,8 @@ object HitomiClient {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(address).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = 6000
+                readTimeout = 9000
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
                 setRequestProperty("Referer", "https://hitomi.la/")
             }
