@@ -258,7 +258,8 @@ object HitomiClient {
             for (i in 0 until values.length()) {
                 val item = values.optJSONObject(i) ?: continue
                 val value = item.optString(valueName).takeIf { it.isNotBlank() } ?: continue
-                result.add(value)
+                // Los nombres de series son nombres propios: no deben traducirse.
+                result.add(if (arrayName == "series") "series::$value" else value)
             }
         }
         return result.toList()
@@ -339,8 +340,12 @@ object HitomiClient {
 
     fun hashtags(tags: List<String>): String =
         tags.mapNotNull { tag ->
-            val translated = translateEnglishTag(tag)
-            val safe = normalize(translated).replace(Regex("""[^\p{L}\p{N}]+"""), "_").trim('_')
+            val isSeries = tag.startsWith("series::")
+            val original = if (isSeries) tag.removePrefix("series::").trim() else tag
+            val translated = if (isSeries) original else translateEnglishTag(original)
+            // En series conservamos incluso mayúsculas y escritura original (p. ej. Chainsaw Man).
+            val safe = if (isSeries) translated.replace(Regex("""[^\p{L}\p{N}]+"""), "_").trim('_')
+                       else normalize(translated).replace(Regex("""[^\p{L}\p{N}]+"""), "_").trim('_')
             if (safe.length < 2 || containsForbidden(safe.replace('_', ' '))) null else "#$safe"
         }.distinct().take(25).joinToString(" ")
 }
