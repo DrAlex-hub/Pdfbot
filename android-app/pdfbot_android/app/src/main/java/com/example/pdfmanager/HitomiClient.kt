@@ -57,11 +57,12 @@ object HitomiClient {
             // listas grandes; la puntuación posterior y el filtro numérico
             // mantienen la protección frente a títulos parecidos.
             .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenByDescending { it.key })
-            .take(500)
+            .take(800)
             .map { it.key }
         if (candidates.isEmpty()) { lastDiagnostic = "Índice encontró 0 galerías para ${wanted.joinToString()} (listas=$idCounts)"; return null }
 
         var fetched = 0; var spanish = 0; var titleFound = 0; var scoreRejected = 0; var numberRejected = 0
+        val nearMatches = mutableListOf<String>()
         var best: Match? = null
         var bestScore = 0.0
         for (id in candidates) {
@@ -108,7 +109,11 @@ object HitomiClient {
                 // de coincidencia del nombre; Jaccard 0.20 tolera esos extras.
                 // Los números siguen siendo obligatorios cuando ambos títulos
                 // contienen cifras, para no cruzar 10-sai con 15-sai.
-                if (coverage < 0.80 || jaccard < 0.20) { scoreRejected++; continue }
+                if (coverage < 0.80 || jaccard < 0.20) {
+                    scoreRejected++
+                    if (nearMatches.size < 8 && matchedTokens > 0) nearMatches += "${title.take(90)} (cobertura=${"%.2f".format(Locale.ROOT, coverage)}, similitud=${"%.2f".format(Locale.ROOT, jaccard)})"
+                    continue
+                }
                 val score = coverage * 0.75 + jaccard * 0.25
                 if (score > galleryBestScore) {
                     galleryBestScore = score
@@ -120,7 +125,7 @@ object HitomiClient {
                 best = Match(galleryBestTitle, tags, "https://hitomi.la/reader/$id.html")
             }
         }
-        lastDiagnostic = if (best != null) "Coincidencia=${best!!.title}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish" else "Sin coincidencia; términos=${wanted.joinToString()}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish; con_título=$titleFound; rechazadas_por_número=$numberRejected; rechazadas_por_puntuación=$scoreRejected"
+        lastDiagnostic = if (best != null) "Coincidencia=${best!!.title}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish" else "Sin coincidencia; términos=${wanted.joinToString()}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish; con_título=$titleFound; rechazadas_por_número=$numberRejected; rechazadas_por_puntuación=$scoreRejected; títulos_cercanos=${nearMatches.joinToString(" || ")}"
         return best
     }
 
