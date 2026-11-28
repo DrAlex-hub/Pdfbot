@@ -21,33 +21,34 @@ object MultiSourceTagClient {
         val found=java.util.Collections.synchronizedList(mutableListOf<Candidate>())
         val errors=java.util.Collections.synchronizedList(mutableListOf<String>())
         val timings=java.util.Collections.synchronizedMap(mutableMapOf<String,Long>())
+        val counts=java.util.Collections.synchronizedMap(mutableMapOf<String,Int>())
         val pool=java.util.concurrent.Executors.newFixedThreadPool(5)
         val jobs=listOf(
             "Hitomi" to java.util.concurrent.Callable {
                 val t=System.nanoTime()
-                try { HitomiClient.findByPdfName(fileName)?.let { found.add(Candidate("Hitomi",it.title, emptyList(),it.tags,it.url)) } ?: errors.add("Hitomi: ${HitomiClient.lastDiagnostic}") }
+                try { val match=HitomiClient.findByPdfName(fileName); if(match!=null){found.add(Candidate("Hitomi",match.title, emptyList(),match.tags,match.url));counts["Hitomi"]=1}else{counts["Hitomi"]=0;errors.add("Hitomi: ${HitomiClient.lastDiagnostic}")} }
                 catch(e:Exception){errors.add("Hitomi: ${e.message}")}
                 timings["Hitomi"]=(System.nanoTime()-t)/1_000_000
             },
             "nHentai" to java.util.concurrent.Callable {
                 val t=System.nanoTime()
-                try { found.addAll(nhentai(query)) } catch(e:Exception){errors.add("nHentai: ${e.message}")}
+                try { val rows=nhentai(query);found.addAll(rows);counts["nHentai"]=rows.size } catch(e:Exception){counts["nHentai"]=0;errors.add("nHentai: ${e.message}")}
                 timings["nHentai"]=(System.nanoTime()-t)/1_000_000
             },
             "E-Hentai" to java.util.concurrent.Callable {
                 val t=System.nanoTime()
-                try { found.addAll(ehentai(query)) } catch(e:Exception){errors.add("E-Hentai: ${e.message}")}
+                try { val rows=ehentai(query);found.addAll(rows);counts["E-Hentai"]=rows.size } catch(e:Exception){counts["E-Hentai"]=0;errors.add("E-Hentai: ${e.message}")}
                 timings["E-Hentai"]=(System.nanoTime()-t)/1_000_000
             },
             "MangaDex" to java.util.concurrent.Callable {
                 val t=System.nanoTime()
-                try { found.addAll(mangadex(query)) } catch(e:Exception){errors.add("MangaDex: ${e.message}")}
+                try { val rows=mangadex(query);found.addAll(rows);counts["MangaDex"]=rows.size } catch(e:Exception){counts["MangaDex"]=0;errors.add("MangaDex: ${e.message}")}
                 timings["MangaDex"]=(System.nanoTime()-t)/1_000_000
             },
             "HentaiEra" to java.util.concurrent.Callable {
                 val t=System.nanoTime()
-                if (adultQueryAllowed(query)) try { found.addAll(hentaiera(query)) } catch(e:Exception){errors.add("HentaiEra: ${e.message}")}
-                else errors.add("HentaiEra: omitido por indicador de edad")
+                if (adultQueryAllowed(query)) try { val rows=hentaiera(query);found.addAll(rows);counts["HentaiEra"]=rows.size } catch(e:Exception){counts["HentaiEra"]=0;errors.add("HentaiEra: ${e.message}")}
+                else {counts["HentaiEra"]=0;errors.add("HentaiEra: omitido por indicador de edad")}
                 timings["HentaiEra"]=(System.nanoTime()-t)/1_000_000
             }
         )
@@ -72,7 +73,7 @@ object MultiSourceTagClient {
             } ?: 0.0
             if(score>=0.72) c to score else null
         }.sortedByDescending{it.second}
-        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia segura; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
+        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia segura; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; resultados=${counts.entries.joinToString { "${it.key}:${it.value}" }}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
         val best=ranked.first()
         val confirmed=ranked.filter{it.second>=maxOf(0.78,best.second-0.08)}
         val tags=linkedSetOf<String>(); confirmed.forEach{tags.addAll(it.first.tags)}
