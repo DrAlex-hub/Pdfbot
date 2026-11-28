@@ -22,8 +22,10 @@ object MultiSourceTagClient {
         try { found+=nhentai(query) } catch(e:Exception){errors+="nHentai: ${e.message}"}
         try { found+=ehentai(query) } catch(e:Exception){errors+="E-Hentai: ${e.message}"}
         try { found+=mangadex(query) } catch(e:Exception){errors+="MangaDex: ${e.message}"}
+        // HentaiEra solo se consulta para títulos sin indicios de edad menor de 18.
+        if (adultQueryAllowed(query)) try { found+=hentaiera(query) } catch(e:Exception){errors+="HentaiEra: ${e.message}"} else errors+="HentaiEra: búsqueda omitida por indicador de edad"
 
-        val ranked=found.mapNotNull { c ->
+        val ranked=found.filter { adultMetadataAllowed(it) }.mapNotNull { c ->
             val score=(listOf(c.title)+c.alternates).maxOfOrNull { title ->
                 val t=tokens(title); if(t.isEmpty()) 0.0 else {
                     val common=wanted.intersect(t).size.toDouble()
@@ -78,6 +80,45 @@ object MultiSourceTagClient {
         };return out
     }
 
+
+    /** HentaiEra: resultados HTML y metadatos de galería; sin evadir CAPTCHA/Cloudflare. */
+    private fun hentaiera(q:String):List<Candidate>{
+        val html=get("https://hentaiera.com/search/?key="+enc(q))
+        val ids=Regex("""(?:https?://hentaiera\\.com)?/gallery/(\\d+)/?""")
+            .findAll(html).map{it.groupValues[1]}.distinct().take(8).toList()
+        val out=mutableListOf<Candidate>()
+        for(id in ids){
+            val page=try{get("https://hentaiera.com/gallery/$id")}catch(_:Exception){continue}
+            val title=Regex("""(?is)<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']""")
+                .find(page)?.groupValues?.get(1)
+                ?: Regex("""(?is)<title[^>]*>(.*?)</title>""").find(page)?.groupValues?.get(1)
+                ?: continue
+            val tags=Regex("""(?is)href=["'][^"']*/tag/([^/"'?]+)[^"']*["'][^>]*>(.*?)</a>""")
+                .findAll(page).map{decodeHtml(it.groupValues[1]).replace('-',' ') }.filter{it.isNotBlank()}.distinct().toList()
+            val cleanTitle=decodeHtml(title).replace(Regex("""\\s*[-|–].*$"""),"").trim()
+            if(cleanTitle.isNotBlank()) out+=Candidate("HentaiEra",cleanTitle,emptyList(),tags,"https://hentaiera.com/gallery/$id")
+        }
+        return out
+    }
+
+    // No buscar títulos que declaren una edad inferior a 18 ni etiquetas asociadas
+    // a menores. Esto no relaja la validación de identidad del título.
+    private fun adultQueryAllowed(q:String):Boolean {
+        val n=normalize(q).replace(Regex("""[^a-z0-9]+""")," ").trim()
+        if(Regex("""\\b(?:[0-9]|1[0-7])\\s*(?:sai|years? old|yo)\\b""").containsMatchIn(n)) return false
+        val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","young girl","young boy","schoolgirl","schoolboy")
+        return blocked.none{n.contains(it)}
+    }
+    private fun adultMetadataAllowed(c:Candidate):Boolean {
+        val all=normalize((listOf(c.title)+c.alternates+c.tags).joinToString(" "))
+            .replace(Regex("""[^a-z0-9]+""")," ").trim()
+        if(Regex("""\\b(?:[0-9]|1[0-7])\\s*(?:sai|years? old|yo)\\b""").containsMatchIn(all)) return false
+        val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","young girl","young boy","schoolgirl","schoolboy")
+        return blocked.none{all.contains(it)}
+    }
+    private fun decodeHtml(v:String):String = v.replace("&amp;","&").replace("&quot;","\"")
+        .replace("&#039;","'").replace("&lt;","<").replace("&gt;",">").replace("&#8211;","–")
+
     private fun mangadex(q:String):List<Candidate>{
         val root=json("https://api.mangadex.org/manga?title="+enc(q)+"&limit=10&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica")
         val a=root.optJSONArray("data")?:JSONArray();val out=mutableListOf<Candidate>()
@@ -104,7 +145,7 @@ object MultiSourceTagClient {
     }
     private fun get(u:String):String{
         val c=URL(u).openConnection() as HttpURLConnection
-        try{c.connectTimeout=9000;c.readTimeout=14000;c.setRequestProperty("User-Agent","PDFBot/1.1 (Android)");c.setRequestProperty("Accept","application/json,text/html,*/*");c.setRequestProperty("Accept-Language","es,en;q=0.8");c.setRequestProperty("Referer",if(u.contains("mangadex")) "https://mangadex.org/" else "https://e-hentai.org/")
+        try{c.connectTimeout=9000;c.readTimeout=14000;c.setRequestProperty("User-Agent","PDFBot/1.1 (Android)");c.setRequestProperty("Accept","application/json,text/html,*/*");c.setRequestProperty("Accept-Language","es,en;q=0.8");c.setRequestProperty("Referer",when { u.contains("mangadex") -> "https://mangadex.org/"; u.contains("hentaiera.com") -> "https://hentaiera.com/"; u.contains("nhentai.net") -> "https://nhentai.net/"; else -> "https://e-hentai.org/" })
             val code=c.responseCode;val stream=if(code in 200..299)c.inputStream else c.errorStream
             val body=stream?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty();if(code !in 200..299)throw java.io.IOException("HTTP $code");return body
         }finally{c.disconnect()}
