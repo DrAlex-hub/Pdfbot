@@ -86,7 +86,7 @@ object HitomiClient {
             val tags = extractTags(info)
             if (tags.any { tag ->
                 val normalized = normalize(tag)
-                forbidden.any { normalized.contains(it) }
+                containsForbidden(normalized)
             }) continue
             // Los números forman parte de la identidad del título (10-sai no
             // debe confundirse con 15-sai). Aplicar la validación a cada título
@@ -285,6 +285,13 @@ object HitomiClient {
         java.text.Normalizer.normalize(value.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
             .replace(Regex("""\p{Mn}+"""), "")
 
+    private fun containsForbidden(value: String): Boolean {
+        val normalized = normalize(value).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+        return forbidden.any { term ->
+            Regex("""(?:^| )${Regex.escape(term)}(?:$| )""").containsMatchIn(normalized)
+        }
+    }
+
     private fun similarity(a: Set<String>, b: Set<String>): Double {
         if (a.isEmpty() || b.isEmpty()) return 0.0
         return a.intersect(b).size.toDouble() / a.union(b).size.toDouble()
@@ -334,6 +341,6 @@ object HitomiClient {
         tags.mapNotNull { tag ->
             val translated = translateEnglishTag(tag)
             val safe = normalize(translated).replace(Regex("""[^\p{L}\p{N}]+"""), "_").trim('_')
-            if (safe.length < 2 || forbidden.any { safe.contains(it) }) null else "#$safe"
+            if (safe.length < 2 || containsForbidden(safe.replace('_', ' '))) null else "#$safe"
         }.distinct().take(25).joinToString(" ")
 }
