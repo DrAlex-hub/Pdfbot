@@ -71,14 +71,18 @@ object MultiSourceTagClient {
                     if(wn.isNotEmpty()&&tn.isNotEmpty()&&wn.intersect(tn).isEmpty()) 0.0 else coverage*0.72+(common/jac)*0.28
                 }
             } ?: 0.0
-            if(score>=0.72) c to score else null
+            val hasAuthor = c.tags.any { it.startsWith("artist::") }
+            if(score >= 0.62 || (hasAuthor && score >= 0.45)) c to score else null
         }.sortedByDescending{it.second}
-        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia segura; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; resultados=${counts.entries.joinToString { "${it.key}:${it.value}" }}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
+        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; resultados=${counts.entries.joinToString { "${it.key}:${it.value}" }}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
         val best=ranked.first()
-        val confirmed=ranked.filter{it.second>=maxOf(0.78,best.second-0.08)}
-        val tags=linkedSetOf<String>(); confirmed.forEach{tags.addAll(it.first.tags)}
+        val partialAuthorOnly = best.second < 0.62
+        val confirmed=if(partialAuthorOnly) listOf(best) else ranked.filter{it.second>=maxOf(0.68,best.second-0.12)}
+        val tags=linkedSetOf<String>()
+        if(partialAuthorOnly) tags.addAll(best.first.tags.filter { it.startsWith("artist::") })
+        else confirmed.forEach{tags.addAll(it.first.tags)}
         val sources=confirmed.map{it.first.source}.distinct()
-        lastDiagnostic="Coincidencia=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores=${errors.joinToString(" | ")}"
+        lastDiagnostic="${if(partialAuthorOnly) "Coincidencia parcial: solo autor" else "Coincidencia"}=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores=${errors.joinToString(" | ")}"
         return Result(best.first.title,tags.toList(),sources,best.second)
     }
 
