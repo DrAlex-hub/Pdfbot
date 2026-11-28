@@ -69,7 +69,7 @@ jobs:
           test -s "$APK"
           test -x "$APK_SIGNER"
           "$APK_SIGNER" verify --verbose --print-certs "$APK"
-          "$APK_SIGNER" verify --print-certs "$APK" | grep -F "1C:4E:1B:E8:D3:18:9F:40:3B:06:B1:A9:F8:C9:13:48:14:80:EB:91:F9:D4:03:59:BE:5F:DC:68:36:3E:0E:76"
+          "$APK_SIGNER" verify --print-certs "$APK" | grep -F "1c4e1be8d3189f403b06b1a9f8c913481480eb91f9d40359be5fdc68363e0e76"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
