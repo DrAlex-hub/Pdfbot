@@ -117,7 +117,10 @@ object MultiSourceTagClient {
         val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","young girl","young boy","schoolgirl","schoolboy")
         return blocked.none{containsTerm(all,it)}
     }
-    private fun containsTerm(normalizedText:String, term:String):Boolean =\n        Regex("""(?:^| )${Regex.escape(term)}(?:$| )""").containsMatchIn(normalizedText)\n\n    private fun decodeHtml(v:String):String = v.replace("&amp;","&").replace("&quot;","\"")
+    private fun containsTerm(normalizedText:String, term:String):Boolean =
+        Regex("""(?:^| )${Regex.escape(term)}(?:$| )""").containsMatchIn(normalizedText)
+
+    private fun decodeHtml(v:String):String = v.replace("&amp;","&").replace("&quot;","\"")
         .replace("&#039;","'").replace("&lt;","<").replace("&gt;",">").replace("&#8211;","–")
 
     private fun mangadex(q:String):List<Candidate>{
