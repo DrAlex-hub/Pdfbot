@@ -30,15 +30,31 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      # Match build #29: use Android's normal debug signing, not the
-      # malformed custom keystore secrets. This avoids failing at packageDebug.
-      - name: Build debug APK
+      - name: Configure persistent APK signing
+        env:
+          PDFBOT_KEYSTORE_BASE64: ${{ secrets.PDFBOT_KEYSTORE_BASE64 }}
+          PDFBOT_KEYSTORE_PASSWORD: ${{ secrets.PDFBOT_KEYSTORE_PASSWORD }}
+          PDFBOT_KEY_ALIAS: ${{ secrets.PDFBOT_KEY_ALIAS }}
+          PDFBOT_KEY_PASSWORD: ${{ secrets.PDFBOT_KEY_PASSWORD }}
+        run: |
+          test -n "$PDFBOT_KEYSTORE_BASE64"
+          echo "$PDFBOT_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pdfbot-upload.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/pdfbot-upload.keystore" -storepass "$PDFBOT_KEYSTORE_PASSWORD" -alias "$PDFBOT_KEY_ALIAS" >/dev/null
+          echo "PDFBOT_KEYSTORE_PATH=$RUNNER_TEMP/pdfbot-upload.keystore" >> "$GITHUB_ENV"
+      - name: Build signed debug APK
+        env:
+          PDFBOT_KEYSTORE_PASSWORD: ${{ secrets.PDFBOT_KEYSTORE_PASSWORD }}
+          PDFBOT_KEY_ALIAS: ${{ secrets.PDFBOT_KEY_ALIAS }}
+          PDFBOT_KEY_PASSWORD: ${{ secrets.PDFBOT_KEY_PASSWORD }}
         working-directory: android-app/pdfbot_android
         run: gradle --no-daemon :app:assembleDebug
-      - name: Verify APK output
+      - name: Verify APK output and signing certificate
         run: |
-          test -s android-app/pdfbot_android/app/build/outputs/apk/debug/app-debug.apk
-          ls -lh android-app/pdfbot_android/app/build/outputs/apk/debug/app-debug.apk
+          APK="android-app/pdfbot_android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | grep -F "1c4e1be8d3189f403b06b1a9f8c913481480eb91f9d40359be5fdc68363e0e76"
+          ls -lh "$APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
