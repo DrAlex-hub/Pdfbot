@@ -1,4 +1,14 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+
+val pdfbotKeystorePath = providers.environmentVariable("PDFBOT_KEYSTORE_PATH").orNull
+val pdfbotStorePassword = providers.environmentVariable("PDFBOT_KEYSTORE_PASSWORD").orNull
+val pdfbotKeyAlias = providers.environmentVariable("PDFBOT_KEY_ALIAS").orNull
+val pdfbotKeyPassword = providers.environmentVariable("PDFBOT_KEY_PASSWORD").orNull
+val pdfbotSigningReady = !pdfbotKeystorePath.isNullOrBlank() &&
+    !pdfbotStorePassword.isNullOrBlank() &&
+    !pdfbotKeyAlias.isNullOrBlank() &&
+    !pdfbotKeyPassword.isNullOrBlank()
+
 android {
  namespace="com.example.pdfmanager"
  compileSdk=35
@@ -6,22 +16,17 @@ android {
 
  signingConfigs {
   create("stable") {
-   val ks = System.getenv("PDFBOT_KEYSTORE_PATH")
-   val storePass = System.getenv("PDFBOT_KEYSTORE_PASSWORD")
-   val keyAliasValue = System.getenv("PDFBOT_KEY_ALIAS")
-   val keyPass = System.getenv("PDFBOT_KEY_PASSWORD")
-   if (!ks.isNullOrBlank() && !storePass.isNullOrBlank() && !keyAliasValue.isNullOrBlank() && !keyPass.isNullOrBlank()) {
-    storeFile = file(ks)
-    storePassword = storePass
-    keyAlias = keyAliasValue
-    keyPassword = keyPass
+   if (pdfbotSigningReady) {
+    storeFile = java.io.File(pdfbotKeystorePath!!)
+    storePassword = pdfbotStorePassword!!
+    keyAlias = pdfbotKeyAlias!!
+    keyPassword = pdfbotKeyPassword!!
    }
   }
  }
  buildTypes {
   getByName("debug") {
-   val ks = System.getenv("PDFBOT_KEYSTORE_PATH")
-   if (!ks.isNullOrBlank()) signingConfig = signingConfigs.getByName("stable")
+   if (pdfbotSigningReady) signingConfig = signingConfigs.getByName("stable")
   }
  }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
