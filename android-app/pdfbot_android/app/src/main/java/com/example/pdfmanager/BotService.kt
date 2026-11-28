@@ -94,19 +94,19 @@ class BotService : Service() {
    }
    docs.sortBy{it.name?.lowercase()?:""}
    var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
-   adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🧪 Diagnóstico Hitomi activo (build 2).")
+   adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🔎 Búsqueda cruzada: Hitomi, nHentai, E-Hentai y MangaDex.")
    for((idx,doc) in docs.withIndex()){
     try{
      checkStop()
      val name=doc.name?:"documento.pdf";val size=doc.length()
      if(size>50L*1024*1024){big++;continue}
      // Cada activación vuelve a publicar todos los PDF; no se consulta registro anti-duplicados.
-     var hitomiError: String? = null
-     val hitomi=try{HitomiClient.findByPdfName(name)}catch(e:Exception){hitomiError=e.message?: "error";adminMessage("⚠️ Hitomi.la falló con $name: $hitomiError");null}
+     var lookupError: String? = null
+     val match=try{MultiSourceTagClient.findByPdfName(name)}catch(e:Exception){lookupError=e.message?: "error";adminMessage("⚠️ Búsqueda de etiquetas falló con $name: $lookupError");null}
      val isDiagnosticTarget = name.contains("Anata Shika Mienai",true)||name.contains("Chichi no Aijin 10sai",true)
-     if(hitomi==null) hitomiMisses++ else hitomiMatches++
-     if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO HITOMI BUILD 2\nArchivo: $name\nResultado: ${if(hitomi==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${hitomi.title}"}\nExcepción: ${hitomiError ?: "ninguna"}\nDetalle: ${HitomiClient.lastDiagnostic}")
-     val tags=hitomi?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
+     if(match==null) hitomiMisses++ else hitomiMatches++
+     if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO HITOMI BUILD 2\nArchivo: $name\nResultado: ${if(match==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${match.title}"}\nExcepción: ${lookupError ?: "ninguna"}\nDetalle: ${MultiSourceTagClient.lastDiagnostic}")
+     val tags=match?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
      val caption=buildString {
       append("📖 ");append(name.take(350))
       if(hitomi!=null){
@@ -124,7 +124,7 @@ class BotService : Service() {
      if(idx%5==4) adminMessage("📊 Revisados: ${idx+1}/${docs.size}\nCompletados: $sent\nSuperiores a 50 MB: $big\nErrores: $errors")
     }catch(e:InterruptedException){throw e}catch(e:Exception){errors++;adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")}
    }
-   adminMessage("✅ Procesamiento finalizado.\nCompletados: $sent\nCoincidencias Hitomi.la: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
+   adminMessage("✅ Procesamiento finalizado.\nCompletados: $sent\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
    notifyStatus("Proceso terminado: $sent publicados")
   }catch(e:InterruptedException){adminMessage("⏸ Procesamiento detenido. Puedes reanudar con /procesar.");notifyStatus("Procesamiento detenido")}
  }
