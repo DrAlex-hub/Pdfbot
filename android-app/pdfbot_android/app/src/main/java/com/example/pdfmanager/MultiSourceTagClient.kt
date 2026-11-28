@@ -17,6 +17,7 @@ object MultiSourceTagClient {
     fun findByPdfName(fileName:String):Result? {
         val query=clean(fileName); val wanted=tokens(query)
         if(wanted.isEmpty()){lastDiagnostic="Nombre sin términos";return null}
+        if(!adultQueryAllowed(query)){lastDiagnostic="Búsqueda bloqueada: el nombre contiene indicadores de edad inferior a 18 o términos asociados a menores; no se consultó ninguna fuente.";return null}
         val found=mutableListOf<Candidate>(); val errors=mutableListOf<String>()
         try { val h=HitomiClient.findByPdfName(fileName); if(h!=null) found+=Candidate("Hitomi",h.title, emptyList(),h.tags,h.url) else errors+="Hitomi: ${HitomiClient.lastDiagnostic}" } catch(e:Exception){errors+="Hitomi: ${e.message}"}
         try { found+=nhentai(query) } catch(e:Exception){errors+="nHentai: ${e.message}"}
@@ -106,7 +107,7 @@ object MultiSourceTagClient {
     private fun adultQueryAllowed(q:String):Boolean {
         val n=normalize(q).replace(Regex("""[^a-z0-9]+""")," ").trim()
         if(Regex("""\b(?:[0-9]|1[0-7])\s*(?:sai|years? old|yo)\b""").containsMatchIn(n)) return false
-        val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","young girl","young boy","schoolgirl","schoolboy")
+        val blocked=listOf("loli","lolicon","shota","shotacon","underage","under age","minor","child","young girl","young boy","schoolgirl","schoolboy","school girl","school boy")
         return blocked.none{n.contains(it)}
     }
     private fun adultMetadataAllowed(c:Candidate):Boolean {
