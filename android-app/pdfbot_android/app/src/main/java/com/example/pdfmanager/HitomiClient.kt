@@ -259,7 +259,7 @@ object HitomiClient {
                 val item = values.optJSONObject(i) ?: continue
                 val value = item.optString(valueName).takeIf { it.isNotBlank() } ?: continue
                 // Los nombres de series son nombres propios: no deben traducirse.
-                result.add(if (arrayName == "series") "series::$value" else value)
+                result.add(if (arrayName == "series" || arrayName == "parodys") "series::$value" else value)
             }
         }
         return result.toList()
