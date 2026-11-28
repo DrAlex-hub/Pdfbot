@@ -18,13 +18,46 @@ object MultiSourceTagClient {
         val query=clean(fileName); val wanted=tokens(query)
         if(wanted.isEmpty()){lastDiagnostic="Nombre sin términos";return null}
         if(!adultQueryAllowed(query)){lastDiagnostic="Búsqueda bloqueada: el nombre contiene indicadores de edad inferior a 18 o términos asociados a menores; no se consultó ninguna fuente.";return null}
-        val found=mutableListOf<Candidate>(); val errors=mutableListOf<String>()
-        try { val h=HitomiClient.findByPdfName(fileName); if(h!=null) found+=Candidate("Hitomi",h.title, emptyList(),h.tags,h.url) else errors+="Hitomi: ${HitomiClient.lastDiagnostic}" } catch(e:Exception){errors+="Hitomi: ${e.message}"}
-        try { found+=nhentai(query) } catch(e:Exception){errors+="nHentai: ${e.message}"}
-        try { found+=ehentai(query) } catch(e:Exception){errors+="E-Hentai: ${e.message}"}
-        try { found+=mangadex(query) } catch(e:Exception){errors+="MangaDex: ${e.message}"}
-        // HentaiEra solo se consulta para títulos sin indicios de edad menor de 18.
-        if (adultQueryAllowed(query)) try { found+=hentaiera(query) } catch(e:Exception){errors+="HentaiEra: ${e.message}"} else errors+="HentaiEra: búsqueda omitida por indicador de edad"
+        val found=java.util.Collections.synchronizedList(mutableListOf<Candidate>())
+        val errors=java.util.Collections.synchronizedList(mutableListOf<String>())
+        val timings=java.util.Collections.synchronizedMap(mutableMapOf<String,Long>())
+        val pool=java.util.concurrent.Executors.newFixedThreadPool(5)
+        val jobs=listOf(
+            "Hitomi" to java.util.concurrent.Callable {
+                val t=System.nanoTime()
+                try { HitomiClient.findByPdfName(fileName)?.let { found.add(Candidate("Hitomi",it.title, emptyList(),it.tags,it.url)) } ?: errors.add("Hitomi: ${HitomiClient.lastDiagnostic}") }
+                catch(e:Exception){errors.add("Hitomi: ${e.message}")}
+                timings["Hitomi"]=(System.nanoTime()-t)/1_000_000
+            },
+            "nHentai" to java.util.concurrent.Callable {
+                val t=System.nanoTime()
+                try { found.addAll(nhentai(query)) } catch(e:Exception){errors.add("nHentai: ${e.message}")}
+                timings["nHentai"]=(System.nanoTime()-t)/1_000_000
+            },
+            "E-Hentai" to java.util.concurrent.Callable {
+                val t=System.nanoTime()
+                try { found.addAll(ehentai(query)) } catch(e:Exception){errors.add("E-Hentai: ${e.message}")}
+                timings["E-Hentai"]=(System.nanoTime()-t)/1_000_000
+            },
+            "MangaDex" to java.util.concurrent.Callable {
+                val t=System.nanoTime()
+                try { found.addAll(mangadex(query)) } catch(e:Exception){errors.add("MangaDex: ${e.message}")}
+                timings["MangaDex"]=(System.nanoTime()-t)/1_000_000
+            },
+            "HentaiEra" to java.util.concurrent.Callable {
+                val t=System.nanoTime()
+                if (adultQueryAllowed(query)) try { found.addAll(hentaiera(query)) } catch(e:Exception){errors.add("HentaiEra: ${e.message}")}
+                else errors.add("HentaiEra: omitido por indicador de edad")
+                timings["HentaiEra"]=(System.nanoTime()-t)/1_000_000
+            }
+        )
+        try {
+            val futures=jobs.map { pool.submit(it.second) }
+            futures.forEachIndexed { index, future ->
+                try { future.get(70,java.util.concurrent.TimeUnit.SECONDS) }
+                catch(e:Exception){ errors.add("${jobs[index].first}: tiempo agotado o fallo (${e.javaClass.simpleName})"); future.cancel(true) }
+            }
+        } finally { pool.shutdownNow() }
 
         val ranked=found.filter { adultMetadataAllowed(it) }.mapNotNull { c ->
             val score=(listOf(c.title)+c.alternates).maxOfOrNull { title ->
@@ -39,12 +72,12 @@ object MultiSourceTagClient {
             } ?: 0.0
             if(score>=0.72) c to score else null
         }.sortedByDescending{it.second}
-        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia segura; consultadas Hitomi, nHentai, E-Hentai y MangaDex. "+errors.joinToString(" | ");return null}
+        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia segura; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra. "+errors.joinToString(" | ");return null}
         val best=ranked.first()
         val confirmed=ranked.filter{it.second>=maxOf(0.78,best.second-0.08)}
         val tags=linkedSetOf<String>(); confirmed.forEach{tags.addAll(it.first.tags)}
         val sources=confirmed.map{it.first.source}.distinct()
-        lastDiagnostic="Coincidencia=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; errores=${errors.joinToString(" | ")}"
+        lastDiagnostic="Coincidencia=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores=${errors.joinToString(" | ")}"
         return Result(best.first.title,tags.toList(),sources,best.second)
     }
 
@@ -52,7 +85,7 @@ object MultiSourceTagClient {
         val root=json("https://nhentai.net/api/galleries/search?query="+enc(q))
         val arr=root.optJSONArray("result")?:root.optJSONArray("galleries")?:JSONArray()
         val out=mutableListOf<Candidate>()
-        for(i in 0 until minOf(arr.length(),8)){
+        for(i in 0 until minOf(arr.length(),5)){
             val item=arr.optJSONObject(i)?:continue; val id=item.optLong("id"); if(id<=0)continue
             val detail=try{json("https://nhentai.net/api/gallery/$id")}catch(_:Exception){item}
             val titleObj=detail.optJSONObject("title")?:item.optJSONObject("title")?:JSONObject()
@@ -86,7 +119,7 @@ object MultiSourceTagClient {
     private fun hentaiera(q:String):List<Candidate>{
         val html=get("https://hentaiera.com/search/?key="+enc(q))
         val ids=Regex("""(?:https?://hentaiera\.com)?/gallery/(\d+)/?""")
-            .findAll(html).map{it.groupValues[1]}.distinct().take(8).toList()
+            .findAll(html).map{it.groupValues[1]}.distinct().take(4).toList()
         val out=mutableListOf<Candidate>()
         for(id in ids){
             val page=try{get("https://hentaiera.com/gallery/$id")}catch(_:Exception){continue}
@@ -150,14 +183,14 @@ object MultiSourceTagClient {
     }
     private fun get(u:String):String{
         val c=URL(u).openConnection() as HttpURLConnection
-        try{c.connectTimeout=9000;c.readTimeout=14000;c.setRequestProperty("User-Agent","PDFBot/1.1 (Android)");c.setRequestProperty("Accept","application/json,text/html,*/*");c.setRequestProperty("Accept-Language","es,en;q=0.8");c.setRequestProperty("Referer",when { u.contains("mangadex") -> "https://mangadex.org/"; u.contains("hentaiera.com") -> "https://hentaiera.com/"; u.contains("nhentai.net") -> "https://nhentai.net/"; else -> "https://e-hentai.org/" })
+        try{c.connectTimeout=6000;c.readTimeout=9000;c.setRequestProperty("User-Agent","PDFBot/1.1 (Android)");c.setRequestProperty("Accept","application/json,text/html,*/*");c.setRequestProperty("Accept-Language","es,en;q=0.8");c.setRequestProperty("Referer",when { u.contains("mangadex") -> "https://mangadex.org/"; u.contains("hentaiera.com") -> "https://hentaiera.com/"; u.contains("nhentai.net") -> "https://nhentai.net/"; else -> "https://e-hentai.org/" })
             val code=c.responseCode;val stream=if(code in 200..299)c.inputStream else c.errorStream
             val body=stream?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty();if(code !in 200..299)throw java.io.IOException("HTTP $code");return body
         }finally{c.disconnect()}
     }
     private fun post(u:String,b:JSONObject):JSONObject{
         val c=URL(u).openConnection() as HttpURLConnection
-        try{c.requestMethod="POST";c.doOutput=true;c.connectTimeout=9000;c.readTimeout=14000;c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("User-Agent","PDFBot/1.0");c.outputStream.use{it.write(b.toString().toByteArray())}
+        try{c.requestMethod="POST";c.doOutput=true;c.connectTimeout=6000;c.readTimeout=9000;c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("User-Agent","PDFBot/1.0");c.outputStream.use{it.write(b.toString().toByteArray())}
             val code=c.responseCode;val stream=if(code in 200..299)c.inputStream else c.errorStream;val raw=stream?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty();if(code !in 200..299)throw java.io.IOException("HTTP $code");return JSONObject(raw)
         }finally{c.disconnect()}
     }
