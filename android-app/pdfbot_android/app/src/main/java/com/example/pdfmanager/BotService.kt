@@ -105,7 +105,7 @@ class BotService : Service() {
      val match=try{MultiSourceTagClient.findByPdfName(name)}catch(e:Exception){lookupError=e.message?: "error";adminMessage("⚠️ Búsqueda de etiquetas falló con $name: $lookupError");null}
      val isDiagnosticTarget = name.contains("Anata Shika Mienai",true)||name.contains("Chichi no Aijin 10sai",true)
      if(match==null) hitomiMisses++ else hitomiMatches++
-     if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO HITOMI BUILD 2\nArchivo: $name\nResultado: ${if(match==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${match.title}"}\nExcepción: ${lookupError ?: "ninguna"}\nDetalle: ${MultiSourceTagClient.lastDiagnostic}")
+     if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO BÚSQUEDA MULTIFUENTE\nArchivo: $name\nResultado: ${if(match==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${match.title}"}\nExcepción: ${lookupError ?: "ninguna"}\nDetalle: ${MultiSourceTagClient.lastDiagnostic}")
      val tags=match?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
      val caption=buildString {
       append("📖 ");append(name.take(350))
