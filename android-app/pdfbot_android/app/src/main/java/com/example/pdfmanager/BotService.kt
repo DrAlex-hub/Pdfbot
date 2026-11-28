@@ -107,19 +107,17 @@ class BotService : Service() {
      if(match==null) hitomiMisses++ else hitomiMatches++
      if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO BÚSQUEDA MULTIFUENTE\nArchivo: $name\nResultado: ${if(match==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${match.title}"}\nExcepción: ${lookupError ?: "ninguna"}\nDetalle: ${MultiSourceTagClient.lastDiagnostic}")
      val tags=match?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
+     // Los hashtags y metadatos se publican únicamente en la imagen de portada.
+     // El documento PDF se envía sin caption: Telegram ya muestra su nombre de archivo.
      val caption=buildString {
       append("📖 ");append(name.take(350))
-      if(match!=null){
-       append("\n🔎 ");append(match.title.take(220))
-       append("\n");append(match.sources.joinToString(" + "))
-      }
       if(tags.isNotBlank()){append("\n");append(tags)}
      }.take(1000)
      val cover=makeCover(doc)
      try{cover.inputStream().use{upload("sendPhoto","photo",it,cover.name,"image/jpeg",caption)}}finally{cover.delete()}
      checkStop()
      val input=contentResolver.openInputStream(doc.uri)?:error("No se pudo abrir el PDF")
-     input.use{upload("sendDocument","document",it,name,"application/pdf",caption)}
+     input.use{upload("sendDocument","document",it,name,"application/pdf")}
      sent++;notifyStatus("Publicando $name ($sent/${docs.size})")
      if(idx%5==4) adminMessage("📊 Revisados: ${idx+1}/${docs.size}\nCompletados: $sent\nSuperiores a 50 MB: $big\nErrores: $errors")
     }catch(e:InterruptedException){throw e}catch(e:Exception){errors++;adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")}
@@ -143,11 +141,11 @@ class BotService : Service() {
   return out
  }
 
- private fun upload(method:String,field:String,input:InputStream,filename:String,mime:String,caption:String){
+ private fun upload(method:String,field:String,input:InputStream,filename:String,mime:String,caption:String?=null){
   val boundary="----PdfBot${System.nanoTime()}"
   val conn=(URL(api+method).openConnection() as HttpURLConnection).apply{requestMethod="POST";doOutput=true;connectTimeout=30000;readTimeout=300000;setRequestProperty("Content-Type","multipart/form-data; boundary=$boundary")}
   conn.outputStream.use{out->
-   part(out,boundary,"chat_id",channel);part(out,boundary,"caption",caption)
+   part(out,boundary,"chat_id",channel);if(caption!=null)part(out,boundary,"caption",caption)
    out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"${filename.replace("\"","_")}\"\r\nContent-Type: $mime\r\n\r\n".toByteArray())
    input.copyTo(out);out.write("\r\n--$boundary--\r\n".toByteArray())
   }
