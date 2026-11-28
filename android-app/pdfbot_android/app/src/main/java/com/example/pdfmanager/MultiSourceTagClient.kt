@@ -108,16 +108,16 @@ object MultiSourceTagClient {
         val n=normalize(q).replace(Regex("""[^a-z0-9]+""")," ").trim()
         if(Regex("""\b(?:[0-9]|1[0-7])\s*(?:sai|years? old|yo)\b""").containsMatchIn(n)) return false
         val blocked=listOf("loli","lolicon","shota","shotacon","underage","under age","minor","child","young girl","young boy","schoolgirl","schoolboy","school girl","school boy")
-        return blocked.none{n.contains(it)}
+        return blocked.none{containsTerm(n,it)}
     }
     private fun adultMetadataAllowed(c:Candidate):Boolean {
         val all=normalize((listOf(c.title)+c.alternates+c.tags).joinToString(" "))
             .replace(Regex("""[^a-z0-9]+""")," ").trim()
         if(Regex("""\b(?:[0-9]|1[0-7])\s*(?:sai|years? old|yo)\b""").containsMatchIn(all)) return false
         val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","young girl","young boy","schoolgirl","schoolboy")
-        return blocked.none{all.contains(it)}
+        return blocked.none{containsTerm(all,it)}
     }
-    private fun decodeHtml(v:String):String = v.replace("&amp;","&").replace("&quot;","\"")
+    private fun containsTerm(normalizedText:String, term:String):Boolean =\n        Regex("""(?:^| )${Regex.escape(term)}(?:$| )""").containsMatchIn(normalizedText)\n\n    private fun decodeHtml(v:String):String = v.replace("&amp;","&").replace("&quot;","\"")
         .replace("&#039;","'").replace("&lt;","<").replace("&gt;",">").replace("&#8211;","–")
 
     private fun mangadex(q:String):List<Candidate>{
