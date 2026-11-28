@@ -65,6 +65,8 @@ object HitomiClient {
         val nearMatches = mutableListOf<String>()
         var best: Match? = null
         var bestScore = 0.0
+        var bestAuthorOnly: Match? = null
+        var bestAuthorScore = 0.0
         val galleryExecutor = java.util.concurrent.Executors.newFixedThreadPool(12)
         val galleryFutures = candidates.map { id ->
             id to galleryExecutor.submit<JSONObject?> { fetchGallery(id.toString()) }
@@ -106,20 +108,25 @@ object HitomiClient {
                     wantedNumbers.intersect(titleNumbers).isEmpty()) { numberRejected++; continue }
 
                 val matchedTokens = wanted.intersect(titleTokens).size
-                // Mantener el filtro estricto para evitar asignar tags de otra obra.
                 val coverage = matchedTokens.toDouble() / wanted.size.toDouble()
                 val jaccard = similarity(wanted, titleTokens)
-                // Los nombres cortos pueden tener títulos de Hitomi con subtítulos
-                // o créditos adicionales. La cobertura conserva la exigencia
-                // de coincidencia del nombre; Jaccard 0.20 tolera esos extras.
-                // Los números siguen siendo obligatorios cuando ambos títulos
-                // contienen cifras, para no cruzar 10-sai con 15-sai.
-                if (coverage < 0.80 || jaccard < 0.20) {
+                val score = coverage * 0.70 + jaccard * 0.30
+
+                // Coincidencia parcial: recuperar SOLO el autor si hay evidencia
+                // de al menos dos términos compartidos; nunca copiar tags de otra obra.
+                if (matchedTokens >= 2 && coverage >= 0.45 && score > bestAuthorScore) {
+                    val authors = tags.filter { it.startsWith("artist::") }
+                    if (authors.isNotEmpty()) {
+                        bestAuthorScore = score
+                        bestAuthorOnly = Match(title, authors, "https://hitomi.la/reader/$id.html")
+                    }
+                }
+                // Umbral moderado para tolerar capítulos, subtítulos y variantes.
+                if (coverage < 0.65 || jaccard < 0.15) {
                     scoreRejected++
                     if (nearMatches.size < 8 && matchedTokens > 0) nearMatches += "${title.take(90)} (cobertura=${"%.2f".format(Locale.ROOT, coverage)}, similitud=${"%.2f".format(Locale.ROOT, jaccard)})"
                     continue
                 }
-                val score = coverage * 0.75 + jaccard * 0.25
                 if (score > galleryBestScore) {
                     galleryBestScore = score
                     galleryBestTitle = title
@@ -133,7 +140,14 @@ object HitomiClient {
         } finally {
             galleryExecutor.shutdownNow()
         }
-        lastDiagnostic = if (best != null) "Coincidencia=${best!!.title}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish" else "Sin coincidencia; términos=${wanted.joinToString()}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish; con_título=$titleFound; rechazadas_por_número=$numberRejected; rechazadas_por_puntuación=$scoreRejected; títulos_cercanos=${nearMatches.joinToString(" || ")}"
+        if (best == null && bestAuthorOnly != null) best = bestAuthorOnly
+        lastDiagnostic = when {
+            best != null && best!!.tags.all { it.startsWith("artist::") } ->
+                "Coincidencia parcial; solo autor recuperado; puntuación=${"%.2f".format(Locale.ROOT, bestAuthorScore)}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish"
+            best != null ->
+                "Coincidencia=${best!!.title}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish"
+            else -> "Sin coincidencia; términos=${wanted.joinToString()}; listas=$idCounts; candidatos=${candidates.size}; galerías_leídas=$fetched; español=$spanish; con_título=$titleFound; rechazadas_por_número=$numberRejected; rechazadas_por_puntuación=$scoreRejected; títulos_cercanos=${nearMatches.joinToString(" || ")}"
+        }
         return best
     }
 
@@ -266,8 +280,14 @@ object HitomiClient {
             for (i in 0 until values.length()) {
                 val item = values.optJSONObject(i) ?: continue
                 val value = item.optString(valueName).takeIf { it.isNotBlank() } ?: continue
-                // Los nombres de series son nombres propios: no deben traducirse.
-                result.add(if (arrayName == "series" || arrayName == "parodys") "series::$value" else value)
+                // Autor, grupo, serie y franquicia son nombres propios.
+                val marker = when (arrayName) {
+                    "artists" -> "artist::"
+                    "groups" -> "group::"
+                    "series", "parodys" -> "series::"
+                    else -> ""
+                }
+                result.add(marker + value)
             }
         }
         return result.toList()
@@ -348,11 +368,15 @@ object HitomiClient {
 
     fun hashtags(tags: List<String>): String =
         tags.mapNotNull { tag ->
-            val isSeries = tag.startsWith("series::")
-            val original = if (isSeries) tag.removePrefix("series::").trim() else tag
-            val translated = if (isSeries) original else translateEnglishTag(original)
-            // En series conservamos incluso mayúsculas y escritura original (p. ej. Chainsaw Man).
-            val safe = if (isSeries) translated.replace(Regex("""[^\p{L}\p{N}]+"""), "_").trim('_')
+            val isProperName = tag.startsWith("series::") || tag.startsWith("artist::") || tag.startsWith("group::")
+            val original = when {
+                tag.startsWith("series::") -> tag.removePrefix("series::").trim()
+                tag.startsWith("artist::") -> tag.removePrefix("artist::").trim()
+                tag.startsWith("group::") -> tag.removePrefix("group::").trim()
+                else -> tag
+            }
+            val translated = if (isProperName) original else translateEnglishTag(original)
+            val safe = if (isProperName) translated.replace(Regex("""[^\p{L}\p{N}]+"""), "_").trim('_')
                        else normalize(translated).replace(Regex("""[^\p{L}\p{N}]+"""), "_").trim('_')
             if (safe.length < 2 || containsForbidden(safe.replace('_', ' '))) null else "#$safe"
         }.distinct().take(25).joinToString(" ")
