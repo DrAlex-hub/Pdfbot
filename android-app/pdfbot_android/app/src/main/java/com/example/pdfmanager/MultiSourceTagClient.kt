@@ -84,7 +84,7 @@ object MultiSourceTagClient {
     /** HentaiEra: resultados HTML y metadatos de galería; sin evadir CAPTCHA/Cloudflare. */
     private fun hentaiera(q:String):List<Candidate>{
         val html=get("https://hentaiera.com/search/?key="+enc(q))
-        val ids=Regex("""(?:https?://hentaiera\\.com)?/gallery/(\\d+)/?""")
+        val ids=Regex("""(?:https?://hentaiera\.com)?/gallery/(\d+)/?""")
             .findAll(html).map{it.groupValues[1]}.distinct().take(8).toList()
         val out=mutableListOf<Candidate>()
         for(id in ids){
@@ -95,7 +95,7 @@ object MultiSourceTagClient {
                 ?: continue
             val tags=Regex("""(?is)href=["'][^"']*/tag/([^/"'?]+)[^"']*["'][^>]*>(.*?)</a>""")
                 .findAll(page).map{decodeHtml(it.groupValues[1]).replace('-',' ') }.filter{it.isNotBlank()}.distinct().toList()
-            val cleanTitle=decodeHtml(title).replace(Regex("""\\s*[-|–].*$"""),"").trim()
+            val cleanTitle=decodeHtml(title).replace(Regex("""\s*[-|–].*$"""),"").trim()
             if(cleanTitle.isNotBlank()) out+=Candidate("HentaiEra",cleanTitle,emptyList(),tags,"https://hentaiera.com/gallery/$id")
         }
         return out
@@ -105,14 +105,14 @@ object MultiSourceTagClient {
     // a menores. Esto no relaja la validación de identidad del título.
     private fun adultQueryAllowed(q:String):Boolean {
         val n=normalize(q).replace(Regex("""[^a-z0-9]+""")," ").trim()
-        if(Regex("""\\b(?:[0-9]|1[0-7])\\s*(?:sai|years? old|yo)\\b""").containsMatchIn(n)) return false
+        if(Regex("""\b(?:[0-9]|1[0-7])\s*(?:sai|years? old|yo)\b""").containsMatchIn(n)) return false
         val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","young girl","young boy","schoolgirl","schoolboy")
         return blocked.none{n.contains(it)}
     }
     private fun adultMetadataAllowed(c:Candidate):Boolean {
         val all=normalize((listOf(c.title)+c.alternates+c.tags).joinToString(" "))
             .replace(Regex("""[^a-z0-9]+""")," ").trim()
-        if(Regex("""\\b(?:[0-9]|1[0-7])\\s*(?:sai|years? old|yo)\\b""").containsMatchIn(all)) return false
+        if(Regex("""\b(?:[0-9]|1[0-7])\s*(?:sai|years? old|yo)\b""").containsMatchIn(all)) return false
         val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","young girl","young boy","schoolgirl","schoolboy")
         return blocked.none{all.contains(it)}
     }
