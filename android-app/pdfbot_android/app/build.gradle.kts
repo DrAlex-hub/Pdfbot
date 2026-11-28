@@ -12,7 +12,7 @@ val pdfbotSigningReady = !pdfbotKeystorePath.isNullOrBlank() &&
 android {
  namespace="com.example.pdfmanager"
  compileSdk=35
- defaultConfig { applicationId="com.example.pdfmanager"; minSdk=26; targetSdk=35; versionCode=7; versionName="0.7.0" }
+ defaultConfig { applicationId="com.example.pdfmanager"; minSdk=26; targetSdk=35; versionCode=8; versionName="0.8.0" }
 
  signingConfigs {
   create("stable") {
