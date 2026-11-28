@@ -63,7 +63,7 @@ object MultiSourceTagClient {
 
     private fun ehentai(q:String):List<Candidate>{
         val html=get("https://e-hentai.org/?f_search="+enc(q))
-        val refs=Regex("""https?://(?:www\.)?e-hentai\.org/g/(\d+)/([a-zA-Z0-9]+)/""").findAll(html).map{it.groupValues[1] to it.groupValues[2]}.distinct().take(5).toList()
+        val refs=Regex("""(?:https?://(?:www\.)?e-hentai\.org)?/g/(\d+)/([a-zA-Z0-9]+)/""").findAll(html).map{it.groupValues[1] to it.groupValues[2]}.distinct().take(5).toList()
         if(refs.isEmpty())return emptyList()
         val ids=JSONArray();refs.forEach{ids.put(JSONArray().put(it.first.toLong()).put(it.second))}
         val req=JSONObject().put("method","gdata").put("gidlist",ids).put("namespace",1)
@@ -94,10 +94,17 @@ object MultiSourceTagClient {
     }
 
     private fun enc(s:String)=URLEncoder.encode(s,"UTF-8")
-    private fun json(u:String)=JSONObject(get(u))
+    private fun json(u:String):JSONObject {
+        val raw=get(u).trimStart()
+        if(!raw.startsWith("{")) {
+            val preview=raw.take(100).replace(Regex("""\s+""")," ")
+            throw java.io.IOException("Respuesta no JSON del servidor: $preview")
+        }
+        return JSONObject(raw)
+    }
     private fun get(u:String):String{
         val c=URL(u).openConnection() as HttpURLConnection
-        try{c.connectTimeout=9000;c.readTimeout=14000;c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");c.setRequestProperty("Accept","application/json,text/html,*/*")
+        try{c.connectTimeout=9000;c.readTimeout=14000;c.setRequestProperty("User-Agent","PDFBot/1.1 (Android)");c.setRequestProperty("Accept","application/json,text/html,*/*");c.setRequestProperty("Accept-Language","es,en;q=0.8");c.setRequestProperty("Referer",if(u.contains("mangadex")) "https://mangadex.org/" else "https://e-hentai.org/")
             val code=c.responseCode;val stream=if(code in 200..299)c.inputStream else c.errorStream
             val body=stream?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty();if(code !in 200..299)throw java.io.IOException("HTTP $code");return body
         }finally{c.disconnect()}
