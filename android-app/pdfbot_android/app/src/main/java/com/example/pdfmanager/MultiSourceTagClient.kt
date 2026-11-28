@@ -63,7 +63,7 @@ object MultiSourceTagClient {
 
     private fun ehentai(q:String):List<Candidate>{
         val html=get("https://e-hentai.org/?f_search="+enc(q))
-        val refs=Regex("""https?://(?:www\\.)?e-hentai\\.org/g/(\\d+)/([a-zA-Z0-9]+)/""").findAll(html).map{it.groupValues[1] to it.groupValues[2]}.distinct().take(5).toList()
+        val refs=Regex("""https?://(?:www\.)?e-hentai\.org/g/(\d+)/([a-zA-Z0-9]+)/""").findAll(html).map{it.groupValues[1] to it.groupValues[2]}.distinct().take(5).toList()
         if(refs.isEmpty())return emptyList()
         val ids=JSONArray();refs.forEach{ids.put(JSONArray().put(it.first.toLong()).put(it.second))}
         val req=JSONObject().put("method","gdata").put("gidlist",ids).put("namespace",1)
@@ -108,7 +108,7 @@ object MultiSourceTagClient {
             val code=c.responseCode;val stream=if(code in 200..299)c.inputStream else c.errorStream;val raw=stream?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}.orEmpty();if(code !in 200..299)throw java.io.IOException("HTTP $code");return JSONObject(raw)
         }finally{c.disconnect()}
     }
-    private fun clean(s:String)=s.substringBeforeLast('.',s).replace(Regex("""[._|]+""")," ").replace(Regex("""\\[[^]]*]""")," ").replace(Regex("""\\([^)]*\\)""")," ").replace(Regex("""[^\\p{L}\\p{N} ]""")," ").replace(Regex("""\\s+""")," ").trim()
-    private fun tokens(s:String)=normalize(s).replace(Regex("""(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L})""")," ").split(Regex("""[^\\p{L}\\p{N}]+""")).filter{it.length>=2}.toSet()
-    private fun normalize(s:String)=Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("""\\p{Mn}+"""),"")
+    private fun clean(s:String)=s.substringBeforeLast('.',s).replace(Regex("""[._|]+""")," ").replace(Regex("""\[[^]]*]""")," ").replace(Regex("""\([^)]*\)""")," ").replace(Regex("""[^\p{L}\p{N} ]""")," ").replace(Regex("""\s+""")," ").trim()
+    private fun tokens(s:String)=normalize(s).replace(Regex("""(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})""")," ").split(Regex("""[^\p{L}\p{N}]+""")).filter{it.length>=2}.toSet()
+    private fun normalize(s:String)=Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""),"")
 }
