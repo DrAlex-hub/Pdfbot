@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class BotService : Service() {
  companion object {
-  const val PREFS="pdfbot_private"; const val START="BOT_START"; const val STOP="BOT_STOP"
+  const val PREFS="pdfbot_private"; const val START="BOT_START"; const val STOP="BOT_STOP"; const val PROCESS="BOT_PROCESS_NOW"
   private const val CH="pdfbot_status"; private const val ID=7310
  }
  private val stopped=AtomicBoolean(false)
@@ -31,12 +31,14 @@ class BotService : Service() {
  override fun onCreate(){ super.onCreate(); createChannel() }
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
   if(intent?.action==STOP){ stopped.set(true); worker?.interrupt(); poller?.interrupt(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
-  if(poller?.isAlive==true) return START_NOT_STICKY
+  val processImmediately=intent?.action==PROCESS
+  if(poller?.isAlive==true){if(processImmediately)startProcessingWorker();return START_NOT_STICKY}
   val p=getSharedPreferences(PREFS,MODE_PRIVATE)
   token=p.getString("token","")?: ""; channel=p.getString("channel","")?: ""; admin=p.getString("admin","0")?.toLongOrNull()?:0L
   if(token.isBlank()||channel.isBlank()||admin==0L||p.getString("folder_uri",null).isNullOrBlank()){ stopSelf(); return START_NOT_STICKY }
   stopped.set(false); foreground("Conectando con Telegram…")
   poller=Thread { pollLoop() }.apply { name="TelegramPolling"; start() }
+  if(processImmediately)startProcessingWorker()
   return START_STICKY
  }
 
@@ -74,14 +76,13 @@ class BotService : Service() {
  private fun command(raw:String){
   when(raw.substringBefore(" ").substringBefore("@").lowercase()){
    "/start","/iniciar" -> sendMessage(admin.toString(),"🤖 PDF Bot Miniaturas está listo.\n/procesar - Publicar PDF\n/estado - Consultar estado\n/detener - Detener")
-   "/procesar" -> if(worker?.isAlive==true) sendMessage(admin.toString(),"Ya hay un procesamiento en marcha.") else {
-    worker=Thread { processPdfs() }.apply { name="PdfPublisher"; start() }
-    sendMessage(admin.toString(),"▶️ Procesamiento solicitado.")
-   }
+   "/procesar" -> { if(worker?.isAlive==true) sendMessage(admin.toString(),"Ya hay un procesamiento en marcha.") else { startProcessingWorker(); sendMessage(admin.toString(),"▶️ Procesamiento solicitado.") } }
    "/detener" -> { worker?.interrupt(); sendMessage(admin.toString(),"⏸ Solicitud de detención recibida.") }
    "/estado" -> sendMessage(admin.toString(),"Estado: ${if(worker?.isAlive==true) "Procesando" else "En espera"}")
   }
  }
+
+ private fun startProcessingWorker(){if(worker?.isAlive==true)return;worker=Thread{processPdfs()}.apply{name="PdfPublisher";start()}}
 
  private fun processPdfs(){
   val uri=getSharedPreferences(PREFS,MODE_PRIVATE).getString("folder_uri",null)?.let(Uri::parse)?:return
