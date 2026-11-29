@@ -108,6 +108,10 @@ object HitomiClient {
             for (title in titleVariants) {
                 val rawTitleTokens = tokens(title)
                 val titleChapter = trailingChapterNumber(title)
+                if (queryChapter != null && titleChapter != null && queryChapter != titleChapter) {
+                    numberRejected++
+                    continue
+                }
                 val titleTokens = if (titleChapter != null) rawTitleTokens - titleChapter else rawTitleTokens
                 val titleNumbers = titleTokens.filter { it.all(Char::isDigit) }.toSet()
                 val identityNumbers = if (queryChapter != null) wantedNumbers - queryChapter else wantedNumbers
@@ -320,7 +324,7 @@ object HitomiClient {
 
     // Ignora únicamente el número final de capítulo/volumen; mantiene cifras internas como 10-sai.
     private fun trailingChapterNumber(value: String): String? {
-        val match = Regex("""(?:^|\s)(?:(?:ch(?:apter)?|vol(?:ume)?|part)\s*)?#?(\d+)\s*$""", RegexOption.IGNORE_CASE).find(value.trim())
+        val match = Regex("""(?:^|\s)(?:(?:ch(?:apter)?|vol(?:ume)?|part)\s*\.?\s*|#\s*)(\d+)\s*$""", RegexOption.IGNORE_CASE).find(value.trim())
         return match?.groupValues?.get(1)
     }
 
