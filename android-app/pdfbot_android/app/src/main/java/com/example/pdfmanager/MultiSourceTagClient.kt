@@ -71,8 +71,11 @@ object MultiSourceTagClient {
             // evidencia hacía que nombres genéricos como "Choice" validaran obras distintas.
             val titleEvidence=(listOf(c.title)+c.alternates).mapNotNull { title ->
                 val candidateChapters=chapterNumbers(title)
-                if(queryChapters.isNotEmpty() && candidateChapters.isNotEmpty() &&
-                    queryChapters.intersect(candidateChapters).isEmpty()) {
+                // La numeración debe concordar en ambos sentidos: un PDF sin
+                // capítulo no debe heredar el capítulo 2 de una serie, y un PDF
+                // numerado no debe aceptar una ficha genérica sin número.
+                if ((queryChapters.isNotEmpty() && queryChapters.intersect(candidateChapters).isEmpty()) ||
+                    (queryChapters.isEmpty() && candidateChapters.isNotEmpty())) {
                     rejectedChapter++
                     null
                 } else {
@@ -94,8 +97,10 @@ object MultiSourceTagClient {
             // Autor con dos o más palabras del nombre y cobertura razonable:
             // se conserva como etiqueta válida aunque el título no alcance el
             // umbral para importar etiquetas temáticas de esa galería.
+            // La etiqueta de autor no basta para validar una obra: exigir
+            // una cobertura mayor evita falsos positivos por palabras comunes.
             val authorEvidence=hasAuthor && evidence!=null &&
-                evidence.second>=2 && evidence.third>=0.35
+                evidence.second>=2 && evidence.third>=0.55
             if(score>=0.62 || authorEvidence) c to score else null
         }.sortedByDescending{it.second}
         if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; rechazados_por_capitulo=$rejectedChapter; resultados=${counts.entries.joinToString { "${it.key}:${it.value}" }}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
@@ -245,8 +250,12 @@ object MultiSourceTagClient {
     // Extrae identificadores de capítulo/volumen aunque después haya sufijos
     // como "(decensored)", "After" o el nombre de una edición.
     private fun chapterNumbers(s:String):Set<String> {
-        val pattern=Regex("""(?i)\b(?:ch(?:apter)?|vol(?:ume)?|part|sono)\s*\.?\s*#?(\d+)\b|#\s*(\d+)\b""")
-        return pattern.findAll(s).mapNotNull { it.groupValues.drop(1).firstOrNull { v -> v.isNotBlank() } }.toSet()
+        val explicit=Regex("""(?i)\\b(?:ch(?:apter)?|vol(?:ume)?|part|sono)\\s*\\.?\\s*#?(\\d+)\\b|#\\s*(\\d+)\\b""")
+            .findAll(s).mapNotNull { it.groupValues.drop(1).firstOrNull { v -> v.isNotBlank() } }.toMutableSet()
+        // Muchos catálogos omiten "Ch." y dejan el número al final:
+        // "Nyotaika Pandemic 3" o "Tsuzuru-chan After 2".
+        Regex("""(?:^|[\\s._-])(\\d{1,3})\\s*$""").find(s)?.groupValues?.get(1)?.let { explicit.add(it) }
+        return explicit
     }
     private fun normalize(s:String)=Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""),"")
 }
