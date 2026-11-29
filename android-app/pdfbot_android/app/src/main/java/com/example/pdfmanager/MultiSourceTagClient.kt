@@ -191,14 +191,14 @@ object MultiSourceTagClient {
     private fun adultQueryAllowed(q:String):Boolean {
         val n=normalize(q).replace(Regex("""[^a-z0-9]+""")," ").trim()
         if(Regex("""\b(?:[0-9]|1[0-7])\s*(?:sai|years? old|yo)\b""").containsMatchIn(n)) return false
-        val blocked=listOf("loli","lolicon","shota","shotacon","underage","under age","minor","child","young girl","young boy","schoolgirl","schoolboy","school girl","school boy")
+        val blocked=listOf("loli","lolicon","shota","shotacon","underage","under age","minor","child","preteen","pre teen","toddler","infant","kindergarten","elementary school","middle school","junior high","young girl","young boy","little girl","little boy","young teen","schoolgirl","schoolboy","school girl","school boy","ageplay")
         return blocked.none{containsTerm(n,it)}
     }
     private fun adultMetadataAllowed(c:Candidate):Boolean {
         val all=normalize((listOf(c.title)+c.alternates+c.tags).joinToString(" "))
             .replace(Regex("""[^a-z0-9]+""")," ").trim()
         if(Regex("""\b(?:[0-9]|1[0-7])\s*(?:sai|years? old|yo)\b""").containsMatchIn(all)) return false
-        val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","young girl","young boy","schoolgirl","schoolboy")
+        val blocked=listOf("loli","lolicon","shota","shotacon","underage","minor","child","preteen","pre teen","toddler","infant","kindergarten","elementary school","middle school","junior high","young girl","young boy","little girl","little boy","young teen","schoolgirl","schoolboy","ageplay")
         return blocked.none{containsTerm(all,it)}
     }
     // Comparación por palabra completa para evitar coincidencias parciales.
