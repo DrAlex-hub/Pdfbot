@@ -94,6 +94,7 @@ object HitomiClient {
             if (titleVariants.isEmpty()) continue
             titleFound++
             val tags = extractTags(info)
+            val seriesTokens = tags.filter { it.startsWith("series::") }.flatMap { tokens(it.removePrefix("series::")) }.toSet()
             if (tags.any { tag ->
                 val normalized = normalize(tag)
                 containsForbidden(normalized)
@@ -113,9 +114,10 @@ object HitomiClient {
                 if (identityNumbers.isNotEmpty() && titleNumbers.isNotEmpty() &&
                     identityNumbers.intersect(titleNumbers).isEmpty()) { numberRejected++; continue }
 
-                val matchedTokens = wanted.intersect(titleTokens).size
+                val identityTokens = titleTokens + seriesTokens
+                val matchedTokens = wanted.intersect(identityTokens).size
                 val coverage = matchedTokens.toDouble() / wanted.size.toDouble()
-                val jaccard = similarity(wanted, titleTokens)
+                val jaccard = similarity(wanted, identityTokens)
                 val score = coverage * 0.70 + jaccard * 0.30
 
                 // Coincidencia parcial: recuperar SOLO el autor si hay evidencia
