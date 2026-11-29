@@ -51,6 +51,19 @@ class MainActivity : Activity() {
   currentFile=text("Archivo actual: —",13f,white);monitor.addView(currentFile);etaText=text("Tiempo estimado: —",12f,muted);monitor.addView(etaText)
   countsText=text("Con etiquetas: 0 · Sin etiquetas: 0 · Errores: 0",12f,muted);monitor.addView(countsText)
   recentText=text("Últimos resultados: todavía no hay archivos procesados.",12f,white);monitor.addView(recentText,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10)});add(monitor,14)
+  val noTagCard=card();noTagCard.addView(text("ARCHIVOS SIN ETIQUETAS",11f,red,true))
+  noTagCard.addView(text("Decide si se publican con #sin_etiquetas o si se omiten.",12f,muted))
+  val noTagSwitch=Switch(this).apply {
+   text="Enviar PDF sin etiquetas";textSize=15f;setTextColor(white)
+   isChecked=prefs.getBoolean("send_without_tags",true)
+   thumbTintList=android.content.res.ColorStateList.valueOf(red)
+   trackTintList=android.content.res.ColorStateList.valueOf(Color.rgb(110,45,52))
+   setOnCheckedChangeListener { _, enabled ->
+    prefs.edit().putBoolean("send_without_tags",enabled).apply()
+    Toast.makeText(this@MainActivity,if(enabled)"Se enviarán también los PDF sin etiquetas." else "Los PDF sin etiquetas se omitirán.",Toast.LENGTH_SHORT).show()
+   }
+  }
+  noTagCard.addView(noTagSwitch);add(noTagCard,14)
   val fc=card();fc.addView(text("CARPETA DE DOCUMENTOS",11f,red,true));folder=text("Carpeta: "+folderName(),14f,white);fc.addView(folder)
   fc.addView(action("Seleccionar carpeta PDF",false){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),4102)});add(fc,14)
   add(action("▶ INICIAR BOT / TELEGRAM",true){if(configurationReady()){val i=Intent(this,BotService::class.java).setAction(BotService.START);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(i)else startService(i);status.text="Conectando con Telegram…"}else{showSettings()}},18)
@@ -58,7 +71,7 @@ class MainActivity : Activity() {
   add(action("■ DETENER BOT",false){startService(Intent(this,BotService::class.java).setAction(BotService.STOP));status.text="Detención solicitada."},7)
   add(action("📄 EXPORTAR INFORME DE BÚSQUEDA",false){val i=Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"PDFBot_informe_${System.currentTimeMillis()}.txt");startActivityForResult(i,4103)},7)
   val info=card();info.addView(text("INFORME DETALLADO",11f,red,true));info.addView(text("Incluye el resultado de cada PDF, fuentes consultadas, tiempos, etiquetas y motivos de fallo o ausencia de coincidencia.",12f,muted));info.addView(text("/procesar · /estado · /detener",13f,white));add(info,16)
-  add(text("PDF BOT  •  Versión 1.2.0",11f,muted).apply{gravity=Gravity.CENTER},20);refreshProgress()
+  add(text("PDF BOT  •  Versión 1.3.0",11f,muted).apply{gravity=Gravity.CENTER},20);refreshProgress()
  }
  private fun refreshProgress(){
   if(!::progressText.isInitialized)return
