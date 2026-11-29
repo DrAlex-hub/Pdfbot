@@ -15,7 +15,9 @@ object MultiSourceTagClient {
     @Volatile var lastDiagnostic:String="Sin ejecutar"; private set
 
     fun findByPdfName(fileName:String):Result? {
-        val query=clean(fileName); val wanted=tokens(query)
+        val query=clean(fileName); val rawWanted=tokens(query)
+        val queryChapter=trailingChapterNumber(query)
+        val wanted=if(queryChapter!=null)rawWanted-queryChapter else rawWanted
         if(wanted.isEmpty()){lastDiagnostic="Nombre sin términos";return null}
         if(!adultQueryAllowed(query)){lastDiagnostic="Búsqueda bloqueada: el nombre contiene indicadores de edad inferior a 18 o términos asociados a menores; no se consultó ninguna fuente.";return null}
         val found=java.util.Collections.synchronizedList(mutableListOf<Candidate>())
@@ -62,13 +64,16 @@ object MultiSourceTagClient {
 
         val ranked=found.filter { adultMetadataAllowed(it) }.mapNotNull { c ->
             val score=(listOf(c.title)+c.alternates).maxOfOrNull { title ->
-                val t=tokens(title); if(t.isEmpty()) 0.0 else {
+                val rawT=tokens(title)
+                    val titleChapter=trailingChapterNumber(title)
+                    val t=if(titleChapter!=null)rawT-titleChapter else rawT
+                    if(t.isEmpty()) 0.0 else {
                     val common=wanted.intersect(t).size.toDouble()
                     val coverage=common/wanted.size
-                    val jac=common/wanted.union(t).size
+                    val union=wanted.union(t).size
                     val wn=wanted.filter{it.all(Char::isDigit)}.toSet()
                     val tn=t.filter{it.all(Char::isDigit)}.toSet()
-                    if(wn.isNotEmpty()&&tn.isNotEmpty()&&wn.intersect(tn).isEmpty()) 0.0 else coverage*0.72+(common/jac)*0.28
+                    if(wn.isNotEmpty()&&tn.isNotEmpty()&&wn.intersect(tn).isEmpty()) 0.0 else coverage*0.72+(common/union)*0.28
                 }
             } ?: 0.0
             val hasAuthor = c.tags.any { it.startsWith("artist::") }
@@ -201,5 +206,10 @@ object MultiSourceTagClient {
     }
     private fun clean(s:String)=s.substringBeforeLast('.',s).replace(Regex("""[._|]+""")," ").replace(Regex("""\[[^]]*]""")," ").replace(Regex("""\([^)]*\)""")," ").replace(Regex("""[^\p{L}\p{N} ]""")," ").replace(Regex("""\s+""")," ").trim()
     private fun tokens(s:String)=normalize(s).replace(Regex("""(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})""")," ").split(Regex("""[^\p{L}\p{N}]+""")).filter{it.length>=2}.toSet()
+    // Un número final aislado suele ser capítulo/volumen; los números internos se conservan.
+    private fun trailingChapterNumber(s:String):String? {
+        val match=Regex("""(?:^|\s)(?:(?:ch(?:apter)?|vol(?:ume)?|part)\s*)?#?(\d+)\s*$""",RegexOption.IGNORE_CASE).find(s.trim())
+        return match?.groupValues?.get(1)
+    }
     private fun normalize(s:String)=Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""),"")
 }
