@@ -13,6 +13,7 @@ object MultiSourceTagClient {
     data class Result(val title:String, val tags:List<String>, val sources:List<String>, val score:Double)
     private data class Candidate(val source:String,val title:String,val alternates:List<String>,val tags:List<String>,val url:String)
     @Volatile var lastDiagnostic:String="Sin ejecutar"; private set
+    @Volatile private var nhentaiBlockedUntil:Long=0L
 
     fun findByPdfName(fileName:String):Result? {
         val query=clean(fileName); val rawWanted=tokens(query)
@@ -34,7 +35,9 @@ object MultiSourceTagClient {
             },
             "nHentai" to java.util.concurrent.Callable {
                 val t=System.nanoTime()
-                try { val rows=nhentai(query);found.addAll(rows);counts["nHentai"]=rows.size } catch(e:Exception){counts["nHentai"]=0;errors.add("nHentai: ${e.message}")}
+                if(System.currentTimeMillis()<nhentaiBlockedUntil){counts["nHentai"]=0;errors.add("nHentai: omitido temporalmente tras HTTP 403 (pausa de 6 h)")}
+                else try { val rows=nhentai(query);found.addAll(rows);counts["nHentai"]=rows.size }
+                catch(e:Exception){counts["nHentai"]=0;errors.add("nHentai: "+e.message);if((e.message?: "").contains("HTTP 403"))nhentaiBlockedUntil=System.currentTimeMillis()+6L*60L*60L*1000L}
                 timings["nHentai"]=(System.nanoTime()-t)/1_000_000
             },
             "E-Hentai" to java.util.concurrent.Callable {
@@ -68,7 +71,8 @@ object MultiSourceTagClient {
                 val rawT=tokens(title)
                     val titleChapter=trailingChapterNumber(title)
                     val t=if(titleChapter!=null)rawT-titleChapter else rawT
-                    if(t.isEmpty()) 0.0 else {
+                    if(queryChapter!=null && titleChapter!=null && queryChapter!=titleChapter) 0.0
+                    else if(t.isEmpty()) 0.0 else {
                     val common=wanted.intersect(t).size.toDouble()
                     val coverage=common/wanted.size
                     val union=wanted.union(t).size
@@ -83,13 +87,30 @@ object MultiSourceTagClient {
         if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; resultados=${counts.entries.joinToString { "${it.key}:${it.value}" }}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
         val best=ranked.first()
         val partialAuthorOnly = best.second < 0.62
-        val confirmed=if(partialAuthorOnly) listOf(best) else ranked.filter{it.second>=maxOf(0.68,best.second-0.12)}
+        val confirmed=if(partialAuthorOnly) listOf(best) else ranked.filter { row ->
+            row.second>=maxOf(0.68,best.second-0.12) &&
+                (row.first===best.first || candidateIdentitySimilarity(best.first,row.first)>=0.72 || sameSeries(best.first,row.first))
+        }
         val tags=linkedSetOf<String>()
         if(partialAuthorOnly) tags.addAll(best.first.tags.filter { it.startsWith("artist::") })
         else confirmed.forEach{tags.addAll(it.first.tags)}
         val sources=confirmed.map{it.first.source}.distinct()
         lastDiagnostic="${if(partialAuthorOnly) "Coincidencia parcial: solo autor" else "Coincidencia"}=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores=${errors.joinToString(" | ")}"
         return Result(best.first.title,tags.toList(),sources,best.second)
+    }
+
+    private fun candidateIdentitySimilarity(a:Candidate,b:Candidate):Double {
+        val left=(listOf(a.title)+a.alternates).map{tokens(it)}.filter{it.isNotEmpty()}
+        val right=(listOf(b.title)+b.alternates).map{tokens(it)}.filter{it.isNotEmpty()}
+        return left.flatMap{x->right.map{y->
+            val union=x.union(y).size
+            if(union==0)0.0 else x.intersect(y).size.toDouble()/union
+        }}.maxOrNull()?:0.0
+    }
+    private fun sameSeries(a:Candidate,b:Candidate):Boolean {
+        val left=a.tags.filter{it.startsWith("series::")}.map{normalize(it.removePrefix("series::"))}.toSet()
+        val right=b.tags.filter{it.startsWith("series::")}.map{normalize(it.removePrefix("series::"))}.toSet()
+        return left.intersect(right).isNotEmpty()
     }
 
     private fun nhentai(q:String):List<Candidate>{
@@ -209,7 +230,7 @@ object MultiSourceTagClient {
     private fun tokens(s:String)=normalize(s).replace(Regex("""(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})""")," ").split(Regex("""[^\p{L}\p{N}]+""")).filter{it.length>=2}.toSet()
     // Un número final aislado suele ser capítulo/volumen; los números internos se conservan.
     private fun trailingChapterNumber(s:String):String? {
-        val match=Regex("""(?:^|\s)(?:(?:ch(?:apter)?|vol(?:ume)?|part)\s*)?#?(\d+)\s*$""",RegexOption.IGNORE_CASE).find(s.trim())
+        val match=Regex("""(?:^|\s)(?:(?:ch(?:apter)?|vol(?:ume)?|part)\s*\.?\s*|#\s*)(\d+)\s*$""",RegexOption.IGNORE_CASE).find(s.trim())
         return match?.groupValues?.get(1)
     }
     private fun normalize(s:String)=Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""),"")
