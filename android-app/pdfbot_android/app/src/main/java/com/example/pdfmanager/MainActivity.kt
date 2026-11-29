@@ -64,6 +64,19 @@ class MainActivity : Activity() {
    }
   }
   noTagCard.addView(noTagSwitch);add(noTagCard,14)
+  val testCard=card();testCard.addView(text("MODO DE PRUEBA",11f,red,true))
+  testCard.addView(text("Busca y evalúa etiquetas, genera el informe y actualiza el progreso, pero no crea portadas ni envía fotos o PDF al canal. También revisa archivos grandes y archivos ya publicados.",12f,muted))
+  val testSwitch=Switch(this).apply {
+   text="Solo revisar etiquetas (no enviar al canal)";textSize=15f;setTextColor(white)
+   isChecked=prefs.getBoolean("tag_test_mode",false)
+   thumbTintList=android.content.res.ColorStateList.valueOf(red)
+   trackTintList=android.content.res.ColorStateList.valueOf(Color.rgb(110,45,52))
+   setOnCheckedChangeListener { _, enabled ->
+    prefs.edit().putBoolean("tag_test_mode",enabled).apply()
+    Toast.makeText(this@MainActivity,if(enabled)"Modo prueba activado: no se enviarán archivos a Telegram." else "Modo publicación activado.",Toast.LENGTH_SHORT).show()
+   }
+  }
+  testCard.addView(testSwitch);add(testCard,14)
   val resendCard=card();resendCard.addView(text("PDF YA PUBLICADOS",11f,red,true))
   resendCard.addView(text("Activa esta opción para volver a enviar los archivos que la aplicación ya publicó anteriormente. Si la desactivas, los reconocerá y los omitirá automáticamente.",12f,muted))
   val resendSwitch=Switch(this).apply {
