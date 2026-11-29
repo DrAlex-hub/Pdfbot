@@ -91,7 +91,7 @@ class BotService : Service() {
   var runStarted=System.currentTimeMillis()
   val logFile=File(filesDir,"pdfbot_latest.log")
   var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
-  var tagged=0;var noTags=0;var completed=0
+  var tagged=0;var noTags=0;var skippedNoTags=0;var completed=0
   try {
    while(stack.isNotEmpty()){
     checkStop(); val d=stack.removeLast()
@@ -100,6 +100,7 @@ class BotService : Service() {
    docs.sortBy{it.name?.lowercase()?:""}
    runStarted=System.currentTimeMillis()
    logFile.writeText("PDF BOT - INFORME DE PROCESAMIENTO\nInicio: $runStarted\nPDF encontrados: ${docs.size}\n\n")
+   getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt("run_skipped_no_tags",0).apply()
    saveRunState("",0,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
    adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🔎 Búsqueda cruzada: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra.")
    for((idx,doc) in docs.withIndex()){
@@ -126,7 +127,8 @@ class BotService : Service() {
      val lookupElapsed=System.currentTimeMillis()-lookupStarted
      val tags=match?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
      if(tags.isNotBlank())tagged++ else noTags++
-     recordRecentResult(name,if(tags.isNotBlank())"✓ CON ETIQUETAS" else "✕ SIN ETIQUETAS")
+     val sendWithoutTags=getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("send_without_tags",true)
+     recordRecentResult(name,if(tags.isNotBlank())"✓ CON ETIQUETAS" else if(sendWithoutTags)"✕ SIN ETIQUETAS · SE ENVIARÁ" else "⏭ SIN ETIQUETAS · OMITIDO")
      appendRunLog(logFile,buildString{
       append(if(tags.isNotBlank())"CON ETIQUETAS" else "SIN ETIQUETAS")
       append(" | Archivo: $name\n")
@@ -138,6 +140,14 @@ class BotService : Service() {
       append("--------------------------------------------------")
      })
      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+     if(tags.isBlank() && !sendWithoutTags){
+      skippedNoTags++;completed++
+      getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt("run_skipped_no_tags",skippedNoTags).apply()
+      appendRunLog(logFile,"OMITIDO SIN ETIQUETAS | Archivo: $name | Preferencia desactivada; no se envió portada ni PDF.")
+      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+      notifyProgress("Omitido sin etiquetas: $name",completed,docs.size)
+      continue
+     }
      // Los hashtags y metadatos se publican únicamente en la imagen de portada.
      // El documento PDF se envía sin caption: Telegram ya muestra su nombre de archivo.
      val caption=buildString {
@@ -163,9 +173,9 @@ class BotService : Service() {
      adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")
     }
    }
-   appendRunLog(logFile,"\nRESUMEN | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos >50 MB: $big | Errores: $errors")
+   appendRunLog(logFile,"\nRESUMEN | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos sin etiquetas: $skippedNoTags | Omitidos >50 MB: $big | Errores: $errors")
    saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Proceso terminado",false)
-   adminMessage("✅ Procesamiento finalizado.\nCompletados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
+   adminMessage("✅ Procesamiento finalizado.\nPublicados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nOmitidos por no tener etiquetas: $skippedNoTags\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
    notifyProgress("Proceso terminado: $sent publicados",completed,docs.size)
   }catch(e:InterruptedException){
    saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Detenido por el usuario",false)
