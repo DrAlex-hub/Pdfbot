@@ -250,11 +250,11 @@ object MultiSourceTagClient {
     // Extrae identificadores de capítulo/volumen aunque después haya sufijos
     // como "(decensored)", "After" o el nombre de una edición.
     private fun chapterNumbers(s:String):Set<String> {
-        val explicit=Regex("""(?i)\\b(?:ch(?:apter)?|vol(?:ume)?|part|sono)\\s*\\.?\\s*#?(\\d+)\\b|#\\s*(\\d+)\\b""")
+        val explicit=Regex("""(?i)\b(?:ch(?:apter)?|vol(?:ume)?|part|sono)\s*\.?\s*#?(\d+)\b|#\s*(\d+)\b""")
             .findAll(s).mapNotNull { it.groupValues.drop(1).firstOrNull { v -> v.isNotBlank() } }.toMutableSet()
         // Muchos catálogos omiten "Ch." y dejan el número al final:
         // "Nyotaika Pandemic 3" o "Tsuzuru-chan After 2".
-        Regex("""(?:^|[\\s._-])(\\d{1,3})\\s*$""").find(s)?.groupValues?.get(1)?.let { explicit.add(it) }
+        Regex("""(?:^|[\s._-])(\d{1,3})\s*$""").find(s)?.groupValues?.get(1)?.let { explicit.add(it) }
         return explicit
     }
     private fun normalize(s:String)=Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""),"")
