@@ -63,7 +63,8 @@ object MultiSourceTagClient {
         } finally { pool.shutdownNow() }
 
         val ranked=found.filter { adultMetadataAllowed(it) }.mapNotNull { c ->
-            val score=(listOf(c.title)+c.alternates).maxOfOrNull { title ->
+            val seriesNames=c.tags.filter{it.startsWith("series::")}.map{it.removePrefix("series::")}
+            val score=(listOf(c.title)+c.alternates+seriesNames).maxOfOrNull { title ->
                 val rawT=tokens(title)
                     val titleChapter=trailingChapterNumber(title)
                     val t=if(titleChapter!=null)rawT-titleChapter else rawT
