@@ -64,6 +64,19 @@ class MainActivity : Activity() {
    }
   }
   noTagCard.addView(noTagSwitch);add(noTagCard,14)
+  val resendCard=card();resendCard.addView(text("PDF YA PUBLICADOS",11f,red,true))
+  resendCard.addView(text("Activa esta opción para volver a enviar los archivos que la aplicación ya publicó anteriormente. Si la desactivas, los reconocerá y los omitirá automáticamente.",12f,muted))
+  val resendSwitch=Switch(this).apply {
+   text="Reenviar PDF ya enviados";textSize=15f;setTextColor(white)
+   isChecked=prefs.getBoolean("resend_previously_sent",true)
+   thumbTintList=android.content.res.ColorStateList.valueOf(red)
+   trackTintList=android.content.res.ColorStateList.valueOf(Color.rgb(110,45,52))
+   setOnCheckedChangeListener { _, enabled ->
+    prefs.edit().putBoolean("resend_previously_sent",enabled).apply()
+    Toast.makeText(this@MainActivity,if(enabled)"Se volverán a enviar los PDF ya publicados." else "Los PDF ya publicados se omitirán.",Toast.LENGTH_SHORT).show()
+   }
+  }
+  resendCard.addView(resendSwitch);add(resendCard,14)
   val fc=card();fc.addView(text("CARPETA DE DOCUMENTOS",11f,red,true));folder=text("Carpeta: "+folderName(),14f,white);fc.addView(folder)
   fc.addView(action("Seleccionar carpeta PDF",false){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),4102)});add(fc,14)
   add(action("▶ INICIAR BOT / TELEGRAM",true){if(configurationReady()){val i=Intent(this,BotService::class.java).setAction(BotService.START);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(i)else startService(i);status.text="Conectando con Telegram…"}else{showSettings()}},18)
@@ -71,7 +84,7 @@ class MainActivity : Activity() {
   add(action("■ DETENER BOT",false){startService(Intent(this,BotService::class.java).setAction(BotService.STOP));status.text="Detención solicitada."},7)
   add(action("📄 EXPORTAR INFORME DE BÚSQUEDA",false){val i=Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"PDFBot_informe_${System.currentTimeMillis()}.txt");startActivityForResult(i,4103)},7)
   val info=card();info.addView(text("INFORME DETALLADO",11f,red,true));info.addView(text("Incluye el resultado de cada PDF, fuentes consultadas, tiempos, etiquetas y motivos de fallo o ausencia de coincidencia.",12f,muted));info.addView(text("/procesar · /estado · /detener",13f,white));add(info,16)
-  add(text("PDF BOT  •  Versión 1.3.0",11f,muted).apply{gravity=Gravity.CENTER},20);refreshProgress()
+  add(text("PDF BOT  •  Versión 1.4.0",11f,muted).apply{gravity=Gravity.CENTER},20);refreshProgress()
  }
  private fun refreshProgress(){
   if(!::progressText.isInitialized)return
