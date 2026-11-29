@@ -91,7 +91,7 @@ class BotService : Service() {
   var runStarted=System.currentTimeMillis()
   val logFile=File(filesDir,"pdfbot_latest.log")
   var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
-  var tagged=0;var noTags=0;var skippedNoTags=0;var skippedAlreadySent=0;var completed=0
+  var tagged=0;var noTags=0;var skippedNoTags=0;var skippedAlreadySent=0;var testedOnly=0;var completed=0
   try {
    while(stack.isNotEmpty()){
     checkStop(); val d=stack.removeLast()
@@ -108,12 +108,13 @@ class BotService : Service() {
     try{
      checkStop()
      val size=doc.length()
-     saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
-     val fileKey=doc.uri.toString()
      val runPrefs=getSharedPreferences(PREFS,MODE_PRIVATE)
+     val tagTestMode=runPrefs.getBoolean("tag_test_mode",false)
+     saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,if(tagTestMode)"Prueba de etiquetas" else "Procesando",true)
+     val fileKey=doc.uri.toString()
      val previouslySent=runPrefs.getStringSet("sent_pdf_uris",emptySet())?.contains(fileKey)==true
      val resendPreviouslySent=runPrefs.getBoolean("resend_previously_sent",true)
-     if(previouslySent && !resendPreviouslySent){
+     if(previouslySent && !resendPreviouslySent && !tagTestMode){
       skippedAlreadySent++;completed++
       runPrefs.edit().putInt("run_skipped_already_sent",skippedAlreadySent).apply()
       recordRecentResult(name,"⏭ YA PUBLICADO · OMITIDO")
@@ -122,7 +123,7 @@ class BotService : Service() {
       notifyProgress("Ya publicado, omitido: $name",completed,docs.size)
       continue
      }
-     if(size>50L*1024*1024){
+     if(size>50L*1024*1024 && !tagTestMode){
       big++;completed++
       appendRunLog(logFile,"OMITIDO | $name | supera el límite actual de 50 MB")
       recordRecentResult(name,"— OMITIDO (>50 MB)")
@@ -153,12 +154,20 @@ class BotService : Service() {
       append("--------------------------------------------------")
      })
      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
-     if(tags.isBlank() && !sendWithoutTags){
+     if(tags.isBlank() && !sendWithoutTags && !tagTestMode){
       skippedNoTags++;completed++
       getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt("run_skipped_no_tags",skippedNoTags).apply()
       appendRunLog(logFile,"OMITIDO SIN ETIQUETAS | Archivo: $name | Preferencia desactivada; no se envió portada ni PDF.")
       saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
       notifyProgress("Omitido sin etiquetas: $name",completed,docs.size)
+      continue
+     }
+     if(tagTestMode){
+      testedOnly++;completed++
+      appendRunLog(logFile,"MODO PRUEBA | Archivo: $name | ${if(tags.isNotBlank())"ETIQUETAS ENCONTRADAS: $tags" else "SIN ETIQUETAS"} | No se generó portada ni se envió ningún archivo a Telegram.")
+      recordRecentResult(name,if(tags.isNotBlank())"🧪 PRUEBA · CON ETIQUETAS" else "🧪 PRUEBA · SIN ETIQUETAS")
+      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando prueba",true)
+      notifyProgress("Revisión de etiquetas: $name",completed,docs.size)
       continue
      }
      // Los hashtags y metadatos se publican únicamente en la imagen de portada.
@@ -181,7 +190,6 @@ class BotService : Service() {
      sent++;completed++
      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
      notifyProgress("Publicando $name",completed,docs.size)
-     if(idx%5==4) adminMessage("📊 Revisados: ${idx+1}/${docs.size}\nCompletados: $sent\nSuperiores a 50 MB: $big\nErrores: $errors")
     }catch(e:InterruptedException){throw e}catch(e:Exception){
      errors++;completed++
      recordRecentResult(name,"⚠ ERROR")
@@ -191,9 +199,9 @@ class BotService : Service() {
      adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")
     }
    }
-   appendRunLog(logFile,"\nRESUMEN | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos sin etiquetas: $skippedNoTags | Omitidos ya publicados: $skippedAlreadySent | Omitidos >50 MB: $big | Errores: $errors")
+   appendRunLog(logFile,"\nRESUMEN | Modo: ${if(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("tag_test_mode",false))"SOLO ETIQUETAS" else "PUBLICACIÓN"} | Revisados solo para etiquetas: $testedOnly | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos sin etiquetas: $skippedNoTags | Omitidos ya publicados: $skippedAlreadySent | Omitidos >50 MB: $big | Errores: $errors")
    saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Proceso terminado",false)
-   adminMessage("✅ Procesamiento finalizado.\nPublicados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nOmitidos por no tener etiquetas: $skippedNoTags\nOmitidos porque ya estaban publicados: $skippedAlreadySent\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
+   adminMessage("✅ Procesamiento finalizado.\nModo: ${if(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("tag_test_mode",false))"SOLO ETIQUETAS (sin envíos)" else "PUBLICACIÓN"}\nRevisados solo para etiquetas: $testedOnly\nPublicados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nOmitidos por no tener etiquetas: $skippedNoTags\nOmitidos porque ya estaban publicados: $skippedAlreadySent\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
    notifyProgress("Proceso terminado: $sent publicados",completed,docs.size)
   }catch(e:InterruptedException){
    saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Detenido por el usuario",false)
