@@ -91,7 +91,7 @@ class BotService : Service() {
   var runStarted=System.currentTimeMillis()
   val logFile=File(filesDir,"pdfbot_latest.log")
   var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
-  var tagged=0;var noTags=0;var skippedNoTags=0;var completed=0
+  var tagged=0;var noTags=0;var skippedNoTags=0;var skippedAlreadySent=0;var completed=0
   try {
    while(stack.isNotEmpty()){
     checkStop(); val d=stack.removeLast()
@@ -100,7 +100,7 @@ class BotService : Service() {
    docs.sortBy{it.name?.lowercase()?:""}
    runStarted=System.currentTimeMillis()
    logFile.writeText("PDF BOT - INFORME DE PROCESAMIENTO\nInicio: $runStarted\nPDF encontrados: ${docs.size}\n\n")
-   getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt("run_skipped_no_tags",0).apply()
+   getSharedPreferences(PREFS,MODE_PRIVATE).edit().putInt("run_skipped_no_tags",0).putInt("run_skipped_already_sent",0).apply()
    saveRunState("",0,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
    adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🔎 Búsqueda cruzada: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra.")
    for((idx,doc) in docs.withIndex()){
@@ -109,6 +109,19 @@ class BotService : Service() {
      checkStop()
      val size=doc.length()
      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+     val fileKey=doc.uri.toString()
+     val runPrefs=getSharedPreferences(PREFS,MODE_PRIVATE)
+     val previouslySent=runPrefs.getStringSet("sent_pdf_uris",emptySet())?.contains(fileKey)==true
+     val resendPreviouslySent=runPrefs.getBoolean("resend_previously_sent",true)
+     if(previouslySent && !resendPreviouslySent){
+      skippedAlreadySent++;completed++
+      runPrefs.edit().putInt("run_skipped_already_sent",skippedAlreadySent).apply()
+      recordRecentResult(name,"⏭ YA PUBLICADO · OMITIDO")
+      appendRunLog(logFile,"OMITIDO YA PUBLICADO | Archivo: $name | Este documento ya se envió correctamente en una ejecución anterior y la opción de reenvío está desactivada.")
+      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+      notifyProgress("Ya publicado, omitido: $name",completed,docs.size)
+      continue
+     }
      if(size>50L*1024*1024){
       big++;completed++
       appendRunLog(logFile,"OMITIDO | $name | supera el límite actual de 50 MB")
@@ -160,6 +173,11 @@ class BotService : Service() {
      checkStop()
      val input=contentResolver.openInputStream(doc.uri)?:error("No se pudo abrir el PDF")
      input.use{upload("sendDocument","document",it,name,"application/pdf")}
+     synchronized(this){
+      val sentUris=getSharedPreferences(PREFS,MODE_PRIVATE).getStringSet("sent_pdf_uris",emptySet())?.toMutableSet()?:mutableSetOf()
+      sentUris.add(fileKey)
+      getSharedPreferences(PREFS,MODE_PRIVATE).edit().putStringSet("sent_pdf_uris",sentUris).apply()
+     }
      sent++;completed++
      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
      notifyProgress("Publicando $name",completed,docs.size)
@@ -173,9 +191,9 @@ class BotService : Service() {
      adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")
     }
    }
-   appendRunLog(logFile,"\nRESUMEN | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos sin etiquetas: $skippedNoTags | Omitidos >50 MB: $big | Errores: $errors")
+   appendRunLog(logFile,"\nRESUMEN | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos sin etiquetas: $skippedNoTags | Omitidos ya publicados: $skippedAlreadySent | Omitidos >50 MB: $big | Errores: $errors")
    saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Proceso terminado",false)
-   adminMessage("✅ Procesamiento finalizado.\nPublicados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nOmitidos por no tener etiquetas: $skippedNoTags\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
+   adminMessage("✅ Procesamiento finalizado.\nPublicados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nOmitidos por no tener etiquetas: $skippedNoTags\nOmitidos porque ya estaban publicados: $skippedAlreadySent\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
    notifyProgress("Proceso terminado: $sent publicados",completed,docs.size)
   }catch(e:InterruptedException){
    saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Detenido por el usuario",false)
