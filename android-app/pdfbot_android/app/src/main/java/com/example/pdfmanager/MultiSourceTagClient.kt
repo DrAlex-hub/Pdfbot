@@ -17,8 +17,8 @@ object MultiSourceTagClient {
 
     fun findByPdfName(fileName:String):Result? {
         val query=clean(fileName); val rawWanted=tokens(query)
-        val queryChapter=trailingChapterNumber(query)
-        val wanted=if(queryChapter!=null)rawWanted-queryChapter else rawWanted
+        val queryChapters=chapterNumbers(query)
+        val wanted=rawWanted-queryChapters
         if(wanted.isEmpty()){lastDiagnostic="Nombre sin términos";return null}
         if(!adultQueryAllowed(query)){lastDiagnostic="Búsqueda bloqueada: el nombre contiene indicadores de edad inferior a 18 o términos asociados a menores; no se consultó ninguna fuente.";return null}
         val found=java.util.Collections.synchronizedList(mutableListOf<Candidate>())
@@ -65,17 +65,18 @@ object MultiSourceTagClient {
             }
         } finally { pool.shutdownNow() }
 
+        var rejectedChapter=0
         val ranked=found.filter { adultMetadataAllowed(it) }.mapNotNull { c ->
-            val seriesNames=c.tags.filter{it.startsWith("series::")}.map{it.removePrefix("series::")}
-            // Evaluar cada título y conservar métricas separadas: la presencia de
-            // un autor reconocido es información útil, pero nunca debe convertir
-            // una obra distinta en coincidencia completa.
-            val titleEvidence=(listOf(c.title)+c.alternates+seriesNames).mapNotNull { title ->
-                val rawT=tokens(title)
-                val titleChapter=trailingChapterNumber(title)
-                if(queryChapter!=null && titleChapter!=null && queryChapter!=titleChapter) null
-                else {
-                    val t=if(titleChapter!=null)rawT-titleChapter else rawT
+            // Las etiquetas de serie no son títulos alternativos: usarlas como
+            // evidencia hacía que nombres genéricos como "Choice" validaran obras distintas.
+            val titleEvidence=(listOf(c.title)+c.alternates).mapNotNull { title ->
+                val candidateChapters=chapterNumbers(title)
+                if(queryChapters.isNotEmpty() && candidateChapters.isNotEmpty() &&
+                    queryChapters.intersect(candidateChapters).isEmpty()) {
+                    rejectedChapter++
+                    null
+                } else {
+                    val t=tokens(title)-candidateChapters
                     if(t.isEmpty()) null else {
                         val common=wanted.intersect(t).size
                         val coverage=common.toDouble()/wanted.size.toDouble()
@@ -97,7 +98,7 @@ object MultiSourceTagClient {
                 evidence.second>=2 && evidence.third>=0.35
             if(score>=0.62 || authorEvidence) c to score else null
         }.sortedByDescending{it.second}
-        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; resultados=${counts.entries.joinToString { "${it.key}:${it.value}" }}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
+        if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; rechazados_por_capitulo=$rejectedChapter; resultados=${counts.entries.joinToString { "${it.key}:${it.value}" }}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
         val best=ranked.first()
         val partialAuthorOnly = best.second < 0.62
         val confirmed=if(partialAuthorOnly) listOf(best) else ranked.filter { row ->
@@ -108,7 +109,7 @@ object MultiSourceTagClient {
         if(partialAuthorOnly) tags.addAll(best.first.tags.filter { it.startsWith("artist::") })
         else confirmed.forEach{tags.addAll(it.first.tags)}
         val sources=confirmed.map{it.first.source}.distinct()
-        lastDiagnostic="${if(partialAuthorOnly) "Autor identificado; título con coincidencia parcial (solo se conservan etiquetas de autor)" else "Coincidencia de título"}=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores=${errors.joinToString(" | ")}"
+        lastDiagnostic="${if(partialAuthorOnly) "Autor identificado; título con coincidencia parcial (solo se conservan etiquetas de autor)" else "Coincidencia de título"}=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; rechazados_por_capitulo=$rejectedChapter; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores=${errors.joinToString(" | ")}"
         return Result(best.first.title,tags.toList(),sources,best.second)
     }
 
@@ -241,10 +242,11 @@ object MultiSourceTagClient {
     }
     private fun clean(s:String)=s.substringBeforeLast('.',s).replace(Regex("""[._|]+""")," ").replace(Regex("""\[[^]]*]""")," ").replace(Regex("""\([^)]*\)""")," ").replace(Regex("""[^\p{L}\p{N} ]""")," ").replace(Regex("""\s+""")," ").trim()
     private fun tokens(s:String)=normalize(s).replace(Regex("""(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})""")," ").split(Regex("""[^\p{L}\p{N}]+""")).filter{it.length>=2}.toSet()
-    // Un número final aislado suele ser capítulo/volumen; los números internos se conservan.
-    private fun trailingChapterNumber(s:String):String? {
-        val match=Regex("""(?:^|\s)(?:(?:ch(?:apter)?|vol(?:ume)?|part)\s*\.?\s*|#\s*)(\d+)\s*$""",RegexOption.IGNORE_CASE).find(s.trim())
-        return match?.groupValues?.get(1)
+    // Extrae identificadores de capítulo/volumen aunque después haya sufijos
+    // como "(decensored)", "After" o el nombre de una edición.
+    private fun chapterNumbers(s:String):Set<String> {
+        val pattern=Regex("""(?i)\b(?:ch(?:apter)?|vol(?:ume)?|part|sono)\s*\.?\s*#?(\d+)\b|#\s*(\d+)\b""")
+        return pattern.findAll(s).mapNotNull { it.groupValues.drop(1).firstOrNull { v -> v.isNotBlank() } }.toSet()
     }
     private fun normalize(s:String)=Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""),"")
 }
