@@ -32,7 +32,10 @@ object HitomiClient {
         private set
 
     fun findByPdfName(fileName: String): Match? {
-        val wanted = tokens(cleanTitle(fileName))
+        val cleanedQuery = cleanTitle(fileName)
+        val rawWanted = tokens(cleanedQuery)
+        val queryChapter = trailingChapterNumber(cleanedQuery)
+        val wanted = if (queryChapter != null) rawWanted - queryChapter else rawWanted
         if (wanted.isEmpty()) { lastDiagnostic = "Nombre sin términos detectables"; return null }
         val version = requestText("$HOST/galleriesindex/version")?.trim()?.takeIf { it.isNotEmpty() }
             ?: run { lastDiagnostic = "No se pudo descargar la versión del índice Hitomi (red/servidor)"; return null }
@@ -102,10 +105,13 @@ object HitomiClient {
             var galleryBestTitle: String? = null
             var galleryBestScore = 0.0
             for (title in titleVariants) {
-                val titleTokens = tokens(title)
+                val rawTitleTokens = tokens(title)
+                val titleChapter = trailingChapterNumber(title)
+                val titleTokens = if (titleChapter != null) rawTitleTokens - titleChapter else rawTitleTokens
                 val titleNumbers = titleTokens.filter { it.all(Char::isDigit) }.toSet()
-                if (wantedNumbers.isNotEmpty() && titleNumbers.isNotEmpty() &&
-                    wantedNumbers.intersect(titleNumbers).isEmpty()) { numberRejected++; continue }
+                val identityNumbers = if (queryChapter != null) wantedNumbers - queryChapter else wantedNumbers
+                if (identityNumbers.isNotEmpty() && titleNumbers.isNotEmpty() &&
+                    identityNumbers.intersect(titleNumbers).isEmpty()) { numberRejected++; continue }
 
                 val matchedTokens = wanted.intersect(titleTokens).size
                 val coverage = matchedTokens.toDouble() / wanted.size.toDouble()
@@ -309,6 +315,12 @@ object HitomiClient {
             .split(Regex("""[^\p{L}\p{N}]+"""))
             .filter { it.length >= 2 }
             .toSet()
+
+    // Ignora únicamente el número final de capítulo/volumen; mantiene cifras internas como 10-sai.
+    private fun trailingChapterNumber(value: String): String? {
+        val match = Regex("""(?:^|\s)(?:(?:ch(?:apter)?|vol(?:ume)?|part)\s*)?#?(\d+)\s*$""", RegexOption.IGNORE_CASE).find(value.trim())
+        return match?.groupValues?.get(1)
+    }
 
     private fun normalize(value: String): String =
         java.text.Normalizer.normalize(value.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
