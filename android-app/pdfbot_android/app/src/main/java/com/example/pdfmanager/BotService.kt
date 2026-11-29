@@ -87,17 +87,18 @@ class BotService : Service() {
   val uri=getSharedPreferences(PREFS,MODE_PRIVATE).getString("folder_uri",null)?.let(Uri::parse)?:return
   val root=DocumentFile.fromTreeUri(this,uri)?:return
   val docs=mutableListOf<DocumentFile>(); val stack=ArrayDeque<DocumentFile>(); stack.add(root)
+  var runStarted=System.currentTimeMillis()
+  val logFile=File(filesDir,"pdfbot_latest.log")
+  var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
+  var tagged=0;var noTags=0;var completed=0
   try {
    while(stack.isNotEmpty()){
     checkStop(); val d=stack.removeLast()
     for(c in d.listFiles()){ if(c.isDirectory) stack.add(c) else if(c.isFile&&c.name?.endsWith(".pdf",true)==true) docs.add(c) }
    }
    docs.sortBy{it.name?.lowercase()?:""}
-   val runStarted=System.currentTimeMillis()
-   val logFile=File(filesDir,"pdfbot_latest.log")
+   runStarted=System.currentTimeMillis()
    logFile.writeText("PDF BOT - INFORME DE PROCESAMIENTO\nInicio: $runStarted\nPDF encontrados: ${docs.size}\n\n")
-   var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
-   var tagged=0;var noTags=0;var completed=0
    saveRunState("",0,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
    adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🔎 Búsqueda cruzada: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra.")
    for((idx,doc) in docs.withIndex()){
