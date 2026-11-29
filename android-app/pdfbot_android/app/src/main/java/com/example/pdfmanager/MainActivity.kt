@@ -97,7 +97,7 @@ class MainActivity : Activity() {
   add(action("■ DETENER BOT",false){startService(Intent(this,BotService::class.java).setAction(BotService.STOP));status.text="Detención solicitada."},7)
   add(action("📄 EXPORTAR INFORME DE BÚSQUEDA",false){val i=Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"PDFBot_informe_${System.currentTimeMillis()}.txt");startActivityForResult(i,4103)},7)
   val info=card();info.addView(text("INFORME DETALLADO",11f,red,true));info.addView(text("Incluye el resultado de cada PDF, fuentes consultadas, tiempos, etiquetas y motivos de fallo o ausencia de coincidencia.",12f,muted));info.addView(text("/procesar · /estado · /detener",13f,white));add(info,16)
-  add(text("PDF BOT  •  Versión 1.4.0",11f,muted).apply{gravity=Gravity.CENTER},20);refreshProgress()
+  add(text("PDF BOT  •  Versión 1.5.2",11f,muted).apply{gravity=Gravity.CENTER},20);refreshProgress()
  }
  private fun refreshProgress(){
   if(!::progressText.isInitialized)return
