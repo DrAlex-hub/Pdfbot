@@ -24,6 +24,7 @@ class MainActivity : Activity() {
  private lateinit var currentFile:TextView
  private lateinit var etaText:TextView
  private lateinit var countsText:TextView
+ private lateinit var recentText:TextView
  private lateinit var progressBar:ProgressBar
  private lateinit var token:EditText
  private lateinit var channel:EditText
@@ -48,7 +49,8 @@ class MainActivity : Activity() {
   val monitor=card();monitor.addView(text("PROGRESO EN TIEMPO REAL",11f,red,true));progressText=text("Sin procesamiento activo",22f,white,true);monitor.addView(progressText)
   progressBar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100;progressTintList=android.content.res.ColorStateList.valueOf(red)};monitor.addView(progressBar,LinearLayout.LayoutParams(-1,dp(8)).apply{topMargin=dp(9)})
   currentFile=text("Archivo actual: —",13f,white);monitor.addView(currentFile);etaText=text("Tiempo estimado: —",12f,muted);monitor.addView(etaText)
-  countsText=text("Con etiquetas: 0 · Sin etiquetas: 0 · Errores: 0",12f,muted);monitor.addView(countsText);add(monitor,14)
+  countsText=text("Con etiquetas: 0 · Sin etiquetas: 0 · Errores: 0",12f,muted);monitor.addView(countsText)
+  recentText=text("Últimos resultados: todavía no hay archivos procesados.",12f,white);monitor.addView(recentText,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10)});add(monitor,14)
   val fc=card();fc.addView(text("CARPETA DE DOCUMENTOS",11f,red,true));folder=text("Carpeta: "+folderName(),14f,white);fc.addView(folder)
   fc.addView(action("Seleccionar carpeta PDF",false){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),4102)});add(fc,14)
   add(action("▶ INICIAR BOT",true){if(configurationReady()){val i=Intent(this,BotService::class.java).setAction(BotService.START);if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(i)else startService(i);status.text="Conectando con Telegram…"}else{showSettings()}},18)
@@ -66,7 +68,8 @@ class MainActivity : Activity() {
   progressText.text=if(total>0)"$done / $total PDF" else "Sin procesamiento activo";progressBar.progress=if(total>0)(done*100/total).coerceIn(0,100)else 0
   currentFile.text=if(current.isBlank())"Archivo actual: —" else "Archivo actual: $current"
   etaText.text=if(running&&done>0&&total>done)"Tiempo estimado restante: ${duration(remain)}" else if(running)"Calculando tiempo restante…" else "Estado: "+(prefs.getString("run_status","En espera")?:"En espera")
-  countsText.text="Con etiquetas: $tagged · Sin etiquetas: $none · Errores: $errors";status.text=if(running)"Procesando archivos…" else (prefs.getString("run_status","En espera")?:"En espera")
+  countsText.text="Con etiquetas: $tagged · Sin etiquetas: $none · Errores: $errors"
+  recentText.text="RESULTADOS RECIENTES\\n"+(prefs.getString("run_recent_results","").orEmpty().ifBlank{"Todavía no hay archivos procesados."});status.text=if(running)"Procesando archivos…" else (prefs.getString("run_status","En espera")?:"En espera")
  }
  private fun duration(ms:Long):String{val s=(ms/1000).coerceAtLeast(0);return if(s<60)"${s}s"else if(s<3600)"${s/60}m ${s%60}s"else "${s/3600}h ${(s%3600)/60}m"}
  private fun exportTo(uri:Uri){val f=File(filesDir,"pdfbot_latest.log");try{contentResolver.openOutputStream(uri)?.use{o->if(f.exists())f.inputStream().use{it.copyTo(o)}else o.write("Todavía no hay informe.\n".toByteArray())};Toast.makeText(this,"Informe exportado.",Toast.LENGTH_SHORT).show()}catch(e:Exception){Toast.makeText(this,"Error al exportar: ${e.message}",Toast.LENGTH_LONG).show()}}
