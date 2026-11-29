@@ -93,13 +93,26 @@ class BotService : Service() {
     for(c in d.listFiles()){ if(c.isDirectory) stack.add(c) else if(c.isFile&&c.name?.endsWith(".pdf",true)==true) docs.add(c) }
    }
    docs.sortBy{it.name?.lowercase()?:""}
+   val runStarted=System.currentTimeMillis()
+   val logFile=File(filesDir,"pdfbot_latest.log")
+   logFile.writeText("PDF BOT - INFORME DE PROCESAMIENTO\nInicio: $runStarted\nPDF encontrados: ${docs.size}\n\n")
    var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
+   var tagged=0;var noTags=0;var completed=0
+   saveRunState("",0,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
    adminMessage("🚀 Procesamiento iniciado. Encontrados: ${docs.size} PDF.\n🔎 Búsqueda cruzada: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra.")
    for((idx,doc) in docs.withIndex()){
+    val name=doc.name?:"documento.pdf"
     try{
      checkStop()
-     val name=doc.name?:"documento.pdf";val size=doc.length()
-     if(size>50L*1024*1024){big++;continue}
+     val size=doc.length()
+     saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+     if(size>50L*1024*1024){
+      big++;completed++
+      appendRunLog(logFile,"OMITIDO | $name | supera el límite actual de 50 MB")
+      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+      notifyProgress("Omitido por tamaño: $name",completed,docs.size)
+      continue
+     }
      // Cada activación vuelve a publicar todos los PDF; no se consulta registro anti-duplicados.
      var lookupError: String? = null
      val match=try{MultiSourceTagClient.findByPdfName(name)}catch(e:Exception){lookupError=e.message?: "error";adminMessage("⚠️ Búsqueda de etiquetas falló con $name: $lookupError");null}
@@ -107,6 +120,17 @@ class BotService : Service() {
      if(match==null) hitomiMisses++ else hitomiMatches++
      if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO BÚSQUEDA MULTIFUENTE\nArchivo: $name\nResultado: ${if(match==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${match.title}"}\nExcepción: ${lookupError ?: "ninguna"}\nDetalle: ${MultiSourceTagClient.lastDiagnostic}")
      val tags=match?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
+     if(tags.isNotBlank())tagged++ else noTags++
+     appendRunLog(logFile,buildString{
+      append(if(tags.isNotBlank())"CON ETIQUETAS" else "SIN ETIQUETAS")
+      append(" | Archivo: $name\n")
+      append("Título: ${match?.title ?: "Sin coincidencia"}\n")
+      append("Fuentes: ${match?.sources?.joinToString().orEmpty()}\n")
+      append("Etiquetas: ${tags.ifBlank { "#sin_etiquetas" }}\n")
+      append("Diagnóstico: ${MultiSourceTagClient.lastDiagnostic}\n")
+      append("--------------------------------------------------")
+     })
+     saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
      // Los hashtags y metadatos se publican únicamente en la imagen de portada.
      // El documento PDF se envía sin caption: Telegram ya muestra su nombre de archivo.
      val caption=buildString {
@@ -119,13 +143,27 @@ class BotService : Service() {
      checkStop()
      val input=contentResolver.openInputStream(doc.uri)?:error("No se pudo abrir el PDF")
      input.use{upload("sendDocument","document",it,name,"application/pdf")}
-     sent++;notifyStatus("Publicando $name ($sent/${docs.size})")
+     sent++;completed++
+     saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+     notifyProgress("Publicando $name",completed,docs.size)
      if(idx%5==4) adminMessage("📊 Revisados: ${idx+1}/${docs.size}\nCompletados: $sent\nSuperiores a 50 MB: $big\nErrores: $errors")
-    }catch(e:InterruptedException){throw e}catch(e:Exception){errors++;adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")}
+    }catch(e:InterruptedException){throw e}catch(e:Exception){
+     errors++;completed++
+     appendRunLog(logFile,"ERROR | $name | ${e.javaClass.simpleName}: ${e.message ?: "fallo sin detalle"}")
+     saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+     notifyProgress("Error con $name",completed,docs.size)
+     adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")
+    }
    }
-   adminMessage("✅ Procesamiento finalizado.\nCompletados: $sent\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSi no hubo tags, la portada lleva #sin_etiquetas.\nSuperiores a 50 MB: $big\nErrores: $errors")
-   notifyStatus("Proceso terminado: $sent publicados")
-  }catch(e:InterruptedException){adminMessage("⏸ Procesamiento detenido. Puedes reanudar con /procesar.");notifyStatus("Procesamiento detenido")}
+   appendRunLog(logFile,"\nRESUMEN | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos >50 MB: $big | Errores: $errors")
+   saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Proceso terminado",false)
+   adminMessage("✅ Procesamiento finalizado.\nCompletados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
+   notifyProgress("Proceso terminado: $sent publicados",completed,docs.size)
+  }catch(e:InterruptedException){
+   saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Detenido por el usuario",false)
+   appendRunLog(logFile,"\nPROCESAMIENTO DETENIDO POR EL USUARIO")
+   adminMessage("⏸ Procesamiento detenido. Puedes reanudar con /procesar.");notifyStatus("Procesamiento detenido")
+  }
  }
 
  private fun makeCover(doc:DocumentFile):File{
@@ -172,16 +210,25 @@ class BotService : Service() {
  }
  private fun checkStop(){if(stopped.get()||Thread.currentThread().isInterrupted)throw InterruptedException()}
  private fun createChannel(){if(Build.VERSION.SDK_INT>=26)getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CH,"PDF Bot",NotificationManager.IMPORTANCE_LOW))}
- private fun makeNotification(text:String,ongoing:Boolean):Notification{
+ private fun makeNotification(text:String,ongoing:Boolean,done:Int=0,total:Int=0):Notification{
   val stop=PendingIntent.getService(this,1,Intent(this,BotService::class.java).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   val open=PendingIntent.getActivity(this,2,Intent(this,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   val b=if(Build.VERSION.SDK_INT>=26)Notification.Builder(this,CH)else Notification.Builder(this)
   b.setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("PDF Bot Telegram").setContentText(text).setContentIntent(open).setOngoing(ongoing).setOnlyAlertOnce(true)
+  if(total>0)b.setProgress(total,done.coerceAtMost(total),false)
   if(ongoing)b.addAction(android.R.drawable.ic_media_pause,"Detener",stop)
   return b.build()
  }
  private fun foreground(text:String){val n=makeNotification(text,true);if(Build.VERSION.SDK_INT>=29)startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)else startForeground(ID,n)}
  private fun notifyStatus(text:String){getSystemService(NotificationManager::class.java).notify(ID,makeNotification(text,true))}
+ private fun notifyProgress(text:String,done:Int,total:Int){getSystemService(NotificationManager::class.java).notify(ID,makeNotification(text,true,done,total))}
+ private fun saveRunState(current:String,done:Int,total:Int,tagged:Int,noTags:Int,errors:Int,started:Long,status:String,active:Boolean){
+  getSharedPreferences(PREFS,MODE_PRIVATE).edit()
+   .putString("run_current",current).putInt("run_done",done).putInt("run_total",total)
+   .putInt("run_tagged",tagged).putInt("run_no_tags",noTags).putInt("run_errors",errors)
+   .putLong("run_started",started).putString("run_status",status).putBoolean("run_active",active).apply()
+ }
+ private fun appendRunLog(file:File,line:String){synchronized(file){file.appendText(line+"\n",Charsets.UTF_8)}}
  override fun onDestroy(){stopped.set(true);worker?.interrupt();poller?.interrupt();super.onDestroy()}
  override fun onBind(intent:Intent?):IBinder?=null
 }
