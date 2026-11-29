@@ -76,13 +76,13 @@ class MainActivity : Activity() {
  private fun refreshProgress(){
   if(!::progressText.isInitialized)return
   val running=prefs.getBoolean("run_active",false);val done=prefs.getInt("run_done",0);val total=prefs.getInt("run_total",0)
-  val tagged=prefs.getInt("run_tagged",0);val none=prefs.getInt("run_no_tags",0);val errors=prefs.getInt("run_errors",0)
+  val tagged=prefs.getInt("run_tagged",0);val none=prefs.getInt("run_no_tags",0);val skipped=prefs.getInt("run_skipped_no_tags",0);val errors=prefs.getInt("run_errors",0)
   val current=prefs.getString("run_current","").orEmpty();val start=prefs.getLong("run_started",0L);val elapsed=if(start>0)System.currentTimeMillis()-start else 0L
   val remain=if(done>0&&total>done)(elapsed.toDouble()/done*(total-done)).toLong()else 0L
   progressText.text=if(total>0)"$done / $total PDF" else "Sin procesamiento activo";progressBar.progress=if(total>0)(done*100/total).coerceIn(0,100)else 0
   currentFile.text=if(current.isBlank())"Archivo actual: —" else "Archivo actual: $current"
   etaText.text=if(running&&done>0&&total>done)"Tiempo estimado restante: ${duration(remain)}" else if(running)"Calculando tiempo restante…" else "Estado: "+(prefs.getString("run_status","En espera")?:"En espera")
-  countsText.text="Con etiquetas: $tagged · Sin etiquetas: $none · Errores: $errors"
+  countsText.text="Con etiquetas: $tagged · Sin etiquetas: $none · Omitidos: $skipped · Errores: $errors"
   recentText.text="RESULTADOS RECIENTES\\n"+(prefs.getString("run_recent_results","").orEmpty().ifBlank{"Todavía no hay archivos procesados."});status.text=if(running)"Procesando archivos…" else (prefs.getString("run_status","En espera")?:"En espera")
  }
  private fun duration(ms:Long):String{val s=(ms/1000).coerceAtLeast(0);return if(s<60)"${s}s"else if(s<3600)"${s/60}m ${s%60}s"else "${s/3600}h ${(s%3600)/60}m"}
