@@ -118,10 +118,12 @@ class BotService : Service() {
      }
      // Cada activación vuelve a publicar todos los PDF; no se consulta registro anti-duplicados.
      var lookupError: String? = null
+     val lookupStarted=System.currentTimeMillis()
      val match=try{MultiSourceTagClient.findByPdfName(name)}catch(e:Exception){lookupError=e.message?: "error";adminMessage("⚠️ Búsqueda de etiquetas falló con $name: $lookupError");null}
      val isDiagnosticTarget = name.contains("Anata Shika Mienai",true)||name.contains("Chichi no Aijin 10sai",true)
      if(match==null) hitomiMisses++ else hitomiMatches++
      if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO BÚSQUEDA MULTIFUENTE\nArchivo: $name\nResultado: ${if(match==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${match.title}"}\nExcepción: ${lookupError ?: "ninguna"}\nDetalle: ${MultiSourceTagClient.lastDiagnostic}")
+     val lookupElapsed=System.currentTimeMillis()-lookupStarted
      val tags=match?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
      if(tags.isNotBlank())tagged++ else noTags++
      recordRecentResult(name,if(tags.isNotBlank())"✓ CON ETIQUETAS" else "✕ SIN ETIQUETAS")
@@ -130,6 +132,7 @@ class BotService : Service() {
       append(" | Archivo: $name\n")
       append("Título: ${match?.title ?: "Sin coincidencia"}\n")
       append("Fuentes: ${match?.sources?.joinToString().orEmpty()}\n")
+      append("Tiempo total de búsqueda: ${lookupElapsed} ms\n")
       append("Etiquetas: ${tags.ifBlank { "#sin_etiquetas" }}\n")
       append("Diagnóstico: ${MultiSourceTagClient.lastDiagnostic}\n")
       append("--------------------------------------------------")
