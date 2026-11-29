@@ -67,22 +67,35 @@ object MultiSourceTagClient {
 
         val ranked=found.filter { adultMetadataAllowed(it) }.mapNotNull { c ->
             val seriesNames=c.tags.filter{it.startsWith("series::")}.map{it.removePrefix("series::")}
-            val score=(listOf(c.title)+c.alternates+seriesNames).maxOfOrNull { title ->
+            // Evaluar cada título y conservar métricas separadas: la presencia de
+            // un autor reconocido es información útil, pero nunca debe convertir
+            // una obra distinta en coincidencia completa.
+            val titleEvidence=(listOf(c.title)+c.alternates+seriesNames).mapNotNull { title ->
                 val rawT=tokens(title)
-                    val titleChapter=trailingChapterNumber(title)
+                val titleChapter=trailingChapterNumber(title)
+                if(queryChapter!=null && titleChapter!=null && queryChapter!=titleChapter) null
+                else {
                     val t=if(titleChapter!=null)rawT-titleChapter else rawT
-                    if(queryChapter!=null && titleChapter!=null && queryChapter!=titleChapter) 0.0
-                    else if(t.isEmpty()) 0.0 else {
-                    val common=wanted.intersect(t).size.toDouble()
-                    val coverage=common/wanted.size
-                    val union=wanted.union(t).size
-                    val wn=wanted.filter{it.all(Char::isDigit)}.toSet()
-                    val tn=t.filter{it.all(Char::isDigit)}.toSet()
-                    if(wn.isNotEmpty()&&tn.isNotEmpty()&&wn.intersect(tn).isEmpty()) 0.0 else coverage*0.72+(common/union)*0.28
+                    if(t.isEmpty()) null else {
+                        val common=wanted.intersect(t).size
+                        val coverage=common.toDouble()/wanted.size.toDouble()
+                        val union=wanted.union(t).size
+                        val wn=wanted.filter{it.all(Char::isDigit)}.toSet()
+                        val tn=t.filter{it.all(Char::isDigit)}.toSet()
+                        if(wn.isNotEmpty()&&tn.isNotEmpty()&&wn.intersect(tn).isEmpty()) null
+                        else Triple(coverage*0.72+(common.toDouble()/union)*0.28,common,coverage)
+                    }
                 }
-            } ?: 0.0
-            val hasAuthor = c.tags.any { it.startsWith("artist::") }
-            if(score >= 0.62 || (hasAuthor && score >= 0.45)) c to score else null
+            }
+            val evidence=titleEvidence.maxByOrNull{it.first}
+            val score=evidence?.first ?: 0.0
+            val hasAuthor=c.tags.any{it.startsWith("artist::")}
+            // Autor con dos o más palabras del nombre y cobertura razonable:
+            // se conserva como etiqueta válida aunque el título no alcance el
+            // umbral para importar etiquetas temáticas de esa galería.
+            val authorEvidence=hasAuthor && evidence!=null &&
+                evidence.second>=2 && evidence.third>=0.35
+            if(score>=0.62 || authorEvidence) c to score else null
         }.sortedByDescending{it.second}
         if(ranked.isEmpty()){lastDiagnostic="Sin coincidencia; fuentes: Hitomi, nHentai, E-Hentai, MangaDex y HentaiEra; resultados=${counts.entries.joinToString { "${it.key}:${it.value}" }}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores="+errors.joinToString(" | ");return null}
         val best=ranked.first()
@@ -95,7 +108,7 @@ object MultiSourceTagClient {
         if(partialAuthorOnly) tags.addAll(best.first.tags.filter { it.startsWith("artist::") })
         else confirmed.forEach{tags.addAll(it.first.tags)}
         val sources=confirmed.map{it.first.source}.distinct()
-        lastDiagnostic="${if(partialAuthorOnly) "Coincidencia parcial: solo autor" else "Coincidencia"}=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores=${errors.joinToString(" | ")}"
+        lastDiagnostic="${if(partialAuthorOnly) "Autor identificado; título con coincidencia parcial (solo se conservan etiquetas de autor)" else "Coincidencia de título"}=${best.first.title}; puntuación=${"%.2f".format(Locale.ROOT,best.second)}; fuentes=${sources.joinToString()}; candidatos=${found.size}; tiempos_ms=${timings.entries.joinToString { "${it.key}:${it.value}" }}; errores=${errors.joinToString(" | ")}"
         return Result(best.first.title,tags.toList(),sources,best.second)
     }
 
