@@ -110,6 +110,7 @@ class BotService : Service() {
      if(size>50L*1024*1024){
       big++;completed++
       appendRunLog(logFile,"OMITIDO | $name | supera el límite actual de 50 MB")
+      recordRecentResult(name,"— OMITIDO (>50 MB)")
       saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
       notifyProgress("Omitido por tamaño: $name",completed,docs.size)
       continue
@@ -122,6 +123,7 @@ class BotService : Service() {
      if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO BÚSQUEDA MULTIFUENTE\nArchivo: $name\nResultado: ${if(match==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${match.title}"}\nExcepción: ${lookupError ?: "ninguna"}\nDetalle: ${MultiSourceTagClient.lastDiagnostic}")
      val tags=match?.let{HitomiClient.hashtags(it.tags)}.orEmpty()
      if(tags.isNotBlank())tagged++ else noTags++
+     recordRecentResult(name,if(tags.isNotBlank())"✓ CON ETIQUETAS" else "✕ SIN ETIQUETAS")
      appendRunLog(logFile,buildString{
       append(if(tags.isNotBlank())"CON ETIQUETAS" else "SIN ETIQUETAS")
       append(" | Archivo: $name\n")
@@ -150,6 +152,7 @@ class BotService : Service() {
      if(idx%5==4) adminMessage("📊 Revisados: ${idx+1}/${docs.size}\nCompletados: $sent\nSuperiores a 50 MB: $big\nErrores: $errors")
     }catch(e:InterruptedException){throw e}catch(e:Exception){
      errors++;completed++
+     recordRecentResult(name,"⚠ ERROR")
      appendRunLog(logFile,"ERROR | $name | ${e.javaClass.simpleName}: ${e.message ?: "fallo sin detalle"}")
      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
      notifyProgress("Error con $name",completed,docs.size)
@@ -223,6 +226,12 @@ class BotService : Service() {
  private fun foreground(text:String){val n=makeNotification(text,true);if(Build.VERSION.SDK_INT>=29)startForeground(ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)else startForeground(ID,n)}
  private fun notifyStatus(text:String){getSystemService(NotificationManager::class.java).notify(ID,makeNotification(text,true))}
  private fun notifyProgress(text:String,done:Int,total:Int){getSystemService(NotificationManager::class.java).notify(ID,makeNotification(text,true,done,total))}
+ private fun recordRecentResult(name:String,result:String){
+  val p=getSharedPreferences(PREFS,MODE_PRIVATE)
+  val previous=p.getString("run_recent_results","").orEmpty().lineSequence().filter{it.isNotBlank()}.toList()
+  val next=(listOf("$result | $name")+previous).take(12).joinToString("\n")
+  p.edit().putString("run_recent_results",next).apply()
+ }
  private fun saveRunState(current:String,done:Int,total:Int,tagged:Int,noTags:Int,errors:Int,started:Long,status:String,active:Boolean){
   getSharedPreferences(PREFS,MODE_PRIVATE).edit()
    .putString("run_current",current).putInt("run_done",done).putInt("run_total",total)
