@@ -90,7 +90,7 @@ class BotService : Service() {
   val docs=mutableListOf<DocumentFile>(); val stack=ArrayDeque<DocumentFile>(); stack.add(root)
   var runStarted=System.currentTimeMillis()
   val logFile=File(filesDir,"pdfbot_latest.log")
-  var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0
+  var sent=0;var big=0;var errors=0;var hitomiMatches=0;var hitomiMisses=0;var skippedSafety=0
   var tagged=0;var noTags=0;var skippedNoTags=0;var skippedAlreadySent=0;var testedOnly=0;var completed=0
   try {
    while(stack.isNotEmpty()){
@@ -135,6 +135,14 @@ class BotService : Service() {
      var lookupError: String? = null
      val lookupStarted=System.currentTimeMillis()
      val match=try{MultiSourceTagClient.findByPdfName(name)}catch(e:Exception){lookupError=e.message?: "error";adminMessage("⚠️ Búsqueda de etiquetas falló con $name: $lookupError");null}
+     if(MultiSourceTagClient.lastDiagnostic.startsWith("Búsqueda bloqueada:")) {
+      skippedSafety++;completed++
+      appendRunLog(logFile,"EXCLUIDO POR FILTRO DE SEGURIDAD | Archivo: $name | ${MultiSourceTagClient.lastDiagnostic} | No se consultaron fuentes y no se publicó portada ni PDF.")
+      recordRecentResult(name,"⛔ EXCLUIDO POR SEGURIDAD")
+      saveRunState(name,completed,docs.size,tagged,noTags,errors,runStarted,"Procesando",true)
+      notifyProgress("Excluido por filtro de seguridad: $name",completed,docs.size)
+      continue
+     }
      val isDiagnosticTarget = name.contains("Anata Shika Mienai",true)||name.contains("Chichi no Aijin 10sai",true)
      if(match==null) hitomiMisses++ else hitomiMatches++
      if(isDiagnosticTarget) adminMessage("🧪 DIAGNÓSTICO BÚSQUEDA MULTIFUENTE\nArchivo: $name\nResultado: ${if(match==null) "SIN COINCIDENCIA" else "COINCIDENCIA: ${match.title}"}\nExcepción: ${lookupError ?: "ninguna"}\nDetalle: ${MultiSourceTagClient.lastDiagnostic}")
@@ -199,9 +207,9 @@ class BotService : Service() {
      adminMessage("⚠️ Error con ${doc.name}: ${e.message?:"fallo"}")
     }
    }
-   appendRunLog(logFile,"\nRESUMEN | Modo: ${if(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("tag_test_mode",false))"SOLO ETIQUETAS" else "PUBLICACIÓN"} | Revisados solo para etiquetas: $testedOnly | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos sin etiquetas: $skippedNoTags | Omitidos ya publicados: $skippedAlreadySent | Omitidos >50 MB: $big | Errores: $errors")
+   appendRunLog(logFile,"\nRESUMEN | Modo: ${if(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("tag_test_mode",false))"SOLO ETIQUETAS" else "PUBLICACIÓN"} | Revisados solo para etiquetas: $testedOnly | Publicados: $sent | Con etiquetas: $tagged | Sin etiquetas: $noTags | Omitidos sin etiquetas: $skippedNoTags | Omitidos ya publicados: $skippedAlreadySent | Omitidos >50 MB: $big | Excluidos por seguridad: $skippedSafety | Errores: $errors")
    saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Proceso terminado",false)
-   adminMessage("✅ Procesamiento finalizado.\nModo: ${if(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("tag_test_mode",false))"SOLO ETIQUETAS (sin envíos)" else "PUBLICACIÓN"}\nRevisados solo para etiquetas: $testedOnly\nPublicados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nOmitidos por no tener etiquetas: $skippedNoTags\nOmitidos porque ya estaban publicados: $skippedAlreadySent\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
+   adminMessage("✅ Procesamiento finalizado.\nModo: ${if(getSharedPreferences(PREFS,MODE_PRIVATE).getBoolean("tag_test_mode",false))"SOLO ETIQUETAS (sin envíos)" else "PUBLICACIÓN"}\nRevisados solo para etiquetas: $testedOnly\nPublicados: $sent\nCon etiquetas: $tagged\nSin etiquetas: $noTags\nOmitidos por no tener etiquetas: $skippedNoTags\nOmitidos porque ya estaban publicados: $skippedAlreadySent\nExcluidos por filtro de seguridad: $skippedSafety\nCoincidencias multifuente: $hitomiMatches\nSin coincidencia: $hitomiMisses\nSuperiores a 50 MB: $big\nErrores: $errors")
    notifyProgress("Proceso terminado: $sent publicados",completed,docs.size)
   }catch(e:InterruptedException){
    saveRunState("",completed,docs.size,tagged,noTags,errors,runStarted,"Detenido por el usuario",false)
